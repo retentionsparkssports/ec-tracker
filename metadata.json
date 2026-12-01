@@ -1,0 +1,6 @@
+{
+  "name": "EC Tracker",
+  "description": "Mobile-first web application for Education Consultants to monitor daily sales activity, trial schedules, parent follow-ups, and trial results.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
