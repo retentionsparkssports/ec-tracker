@@ -1,27 +1,79 @@
 import { APP_CONFIG } from '../config/appConfig';
 import {
+  BOOKING_STATUSES,
   DailyKpiMetric,
   DailyPerformanceSummary,
   KpiTone,
-  LeadRecord,
-  TrialRecord,
+  LeadActivityRecord,
 } from '../types/ec';
-import { getTodayDateString } from './dateUtils';
+import { extractJakartaDate, getTodayDateString } from './dateUtils';
+import { resolveLeadIdentityKey } from './leadIdentityUtils';
 
-export function calculateDailyLeadsCount(
-  leads: LeadRecord[],
-  ecId: string,
-  dateStr: string = getTodayDateString()
-): number {
-  return leads.filter((lead) => lead.ecId === ecId && lead.createdDate === dateStr).length;
+const BOOKING_STATUS_SET = new Set<string>(BOOKING_STATUSES);
+
+export function isNonEmptyStatus(status: string | null | undefined): boolean {
+  return typeof status === 'string' && status.trim().length > 0;
 }
 
-export function calculateDailyBookingCount(
-  trials: TrialRecord[],
+export function isValidBookingStatus(status: string | null | undefined): boolean {
+  if (typeof status !== 'string') return false;
+  return BOOKING_STATUS_SET.has(status.trim());
+}
+
+/**
+ * Daily Leads Calculation:
+ * - Source date field: FTS
+ * - Include all records with a non-empty Status value
+ * - Filter by EC identity
+ * - Filter by target calendar date in Asia/Jakarta timezone
+ * - Deduplicate by unique lead identity per EC per day
+ */
+export function calculateDailyLeadsCount(
+  records: LeadActivityRecord[],
   ecId: string,
-  dateStr: string = getTodayDateString()
+  targetDateStr: string = getTodayDateString()
 ): number {
-  return trials.filter((trial) => trial.ecId === ecId && trial.bookingCreatedDate === dateStr).length;
+  const uniqueIdentities = new Set<string>();
+
+  for (const record of records) {
+    if (record.ecId !== ecId) continue;
+    if (!isNonEmptyStatus(record.Status)) continue;
+
+    const ftsDate = extractJakartaDate(record.FTS);
+    if (ftsDate !== targetDateStr) continue;
+
+    uniqueIdentities.add(resolveLeadIdentityKey(record));
+  }
+
+  return uniqueIdentities.size;
+}
+
+/**
+ * Daily Booking Calculation:
+ * - Source date field: TimeStamp
+ * - Include only records whose Status exactly matches one of the 4 booking statuses
+ * - Filter by EC identity
+ * - Filter by target calendar date in Asia/Jakarta timezone
+ * - Deduplicate by unique lead identity per EC per day
+ */
+export function calculateDailyBookingCount(
+  records: LeadActivityRecord[],
+  ecId: string,
+  targetDateStr: string = getTodayDateString()
+): number {
+  const uniqueIdentities = new Set<string>();
+
+  for (const record of records) {
+    if (record.ecId !== ecId) continue;
+    if (!isValidBookingStatus(record.Status)) continue;
+
+    const timestampDate = extractJakartaDate(record.TimeStamp);
+    if (timestampDate !== targetDateStr) continue;
+
+    uniqueIdentities.add(resolveLeadIdentityKey(record));
+  }
+
+  return uniqueIdentities.size;
 }
 
 function resolveKpiTone(percentage: number, isTargetReached: boolean): KpiTone {
@@ -51,15 +103,18 @@ export function buildDailyKpiMetric(
 }
 
 export function calculateDailyPerformance(
-  leads: LeadRecord[],
-  trials: TrialRecord[],
+  records: LeadActivityRecord[],
   ecId: string,
-  dateStr: string = getTodayDateString()
+  targetDateStr: string = getTodayDateString()
 ): DailyPerformanceSummary {
-  const leadsCount = calculateDailyLeadsCount(leads, ecId, dateStr);
-  const bookingsCount = calculateDailyBookingCount(trials, ecId, dateStr);
+  const leadsCount = calculateDailyLeadsCount(records, ecId, targetDateStr);
+  const bookingsCount = calculateDailyBookingCount(records, ecId, targetDateStr);
 
-  const leadsMetric = buildDailyKpiMetric('Daily Leads', leadsCount, APP_CONFIG.dailyLeadsTarget);
+  const leadsMetric = buildDailyKpiMetric(
+    'Daily Leads',
+    leadsCount,
+    APP_CONFIG.dailyLeadsTarget
+  );
   const bookingsMetric = buildDailyKpiMetric(
     'Daily Booking',
     bookingsCount,
@@ -67,8 +122,12 @@ export function calculateDailyPerformance(
   );
 
   const remainingLeads = Math.max(0, APP_CONFIG.dailyLeadsTarget - leadsCount);
-  const remainingBookings = Math.max(0, APP_CONFIG.dailyBookingsTarget - bookingsCount);
-  const allTargetsReached = leadsMetric.isTargetReached && bookingsMetric.isTargetReached;
+  const remainingBookings = Math.max(
+    0,
+    APP_CONFIG.dailyBookingsTarget - bookingsCount
+  );
+  const allTargetsReached =
+    leadsMetric.isTargetReached && bookingsMetric.isTargetReached;
 
   let summaryText = '';
   if (allTargetsReached) {

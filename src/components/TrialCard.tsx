@@ -47,12 +47,12 @@ export const TrialCard: React.FC<TrialCardProps> = ({
 
   return (
     <article className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-2xs">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-base font-bold text-[#0F2544] truncate">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="min-w-0 flex-1 basis-44">
+          <h3 className="text-base font-bold text-[#0F2544] leading-snug">
             {trial.childName}
           </h3>
-          <p className="text-xs text-slate-600 mt-0.5 truncate">
+          <p className="text-xs text-slate-600 mt-0.5">
             Orang tua: <span className="font-medium text-slate-800">{trial.parentName}</span>
           </p>
         </div>

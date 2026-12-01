@@ -26,7 +26,7 @@ export const DailyCheckInCard: React.FC<DailyCheckInCardProps> = ({
             {isCheckedIn ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-xs font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Checked In</span>
+                <span>Sudah Check-in</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/20 text-amber-300 border border-amber-400/30 text-xs font-semibold">

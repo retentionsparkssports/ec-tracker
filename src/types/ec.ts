@@ -16,17 +16,33 @@ export interface EcAccountRecord extends EcProfile {
 
 export interface DailyCheckIn {
   ecId: string;
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (Asia/Jakarta)
   checkedInAt: string; // ISO timestamp
 }
 
-export interface LeadRecord {
-  id: string;
-  ecId: string;
-  parentName: string;
-  childName: string;
-  source: 'Instagram Ads' | 'Walk-in' | 'Referral' | 'WhatsApp Center' | 'School Event';
-  createdDate: string; // YYYY-MM-DD
+export const BOOKING_STATUSES = [
+  'Booking Tatap Muka',
+  'Booking Via Schedule',
+  'Booking Via Chat',
+  'Rescheduled',
+] as const;
+
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+
+/**
+ * Unified lead & booking activity record matching the Sparks EC Visit Sync schema
+ * for future Google Sheets -> Supabase synchronization.
+ */
+export interface LeadActivityRecord {
+  _response_key: string;
+  ecId: string; // EC identity matching EcProfile.id
+  ecCode?: string; // Optional EC code reference (e.g., 'EC001')
+  Number: string | null;
+  Child: string | null;
+  BU: string | null;
+  Status: string | null;
+  FTS: string | null; // Source date/timestamp for Daily Leads
+  TimeStamp: string | null; // Source date/timestamp for Daily Booking
 }
 
 export type TrialScheduleStatus = 'Belum Trial' | 'Sudah Trial';
@@ -41,9 +57,9 @@ export interface TrialRecord {
   parentWhatsapp: string;
   businessUnit: string;
   centerName: string;
-  trialDate: string; // YYYY-MM-DD
+  trialDate: string; // YYYY-MM-DD (Asia/Jakarta)
   trialTime: string; // e.g. '15:30 WIB'
-  bookingCreatedDate: string; // YYYY-MM-DD (used to compute Daily Booking count)
+  bookingCreatedDate: string; // YYYY-MM-DD
   isUpcomingQueue: boolean; // True when record appears in Upcoming Trials & Follow-up queue
   trialStatus: TrialScheduleStatus;
   attendance: AttendanceStatus;
@@ -54,7 +70,11 @@ export interface TrialRecord {
 export interface FollowUpLog {
   trialId: string;
   ecId: string;
-  clickedAt: string; // ISO timestamp
+  childName?: string;
+  parentName?: string | null;
+  parentWhatsapp?: string;
+  clickedAt: string; // ISO 8601 timestamp
+  clickedDate?: string; // YYYY-MM-DD (Asia/Jakarta)
 }
 
 export type CountdownTone = 'green' | 'yellow' | 'red';

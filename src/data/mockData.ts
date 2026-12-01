@@ -2,7 +2,7 @@ import {
   DailyCheckIn,
   EcAccountRecord,
   FollowUpLog,
-  LeadRecord,
+  LeadActivityRecord,
   TrialRecord,
 } from '../types/ec';
 import { addDaysToDateString, getTodayDateString } from '../utils/dateUtils';
@@ -30,32 +30,8 @@ export const MOCK_EC_ACCOUNTS: EcAccountRecord[] = [
   },
 ];
 
-function generateDailyLeadsForEc(
-  ecId: string,
-  count: number,
-  dateStr: string,
-  prefix: string
-): LeadRecord[] {
-  const sources: LeadRecord['source'][] = [
-    'Instagram Ads',
-    'Walk-in',
-    'Referral',
-    'WhatsApp Center',
-    'School Event',
-  ];
-
-  return Array.from({ length: count }, (_, idx) => ({
-    id: `${prefix}-lead-${idx + 1}`,
-    ecId,
-    parentName: `Orang Tua ${prefix.toUpperCase()} ${idx + 1}`,
-    childName: `Anak ${prefix.toUpperCase()} ${idx + 1}`,
-    source: sources[idx % sources.length],
-    createdDate: dateStr,
-  }));
-}
-
 export function buildInitialMockData(referenceDate: Date = new Date()): {
-  leads: LeadRecord[];
+  leadActivities: LeadActivityRecord[];
   trials: TrialRecord[];
   initialCheckIns: DailyCheckIn[];
   initialFollowUpLogs: FollowUpLog[];
@@ -69,11 +45,256 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
   const inTwoDays = addDaysToDateString(today, 2);
   const inThreeDays = addDaysToDateString(today, 3);
 
-  // EC001: 12/15 leads (80%), 1/2 booking (50%) — below target
-  // EC002: 16/15 leads (107%), 2/2 booking (100%) — target reached
-  const leads: LeadRecord[] = [
-    ...generateDailyLeadsForEc('ec-001', 12, today, 'ec1'),
-    ...generateDailyLeadsForEc('ec-002', 16, today, 'ec2'),
+  // Unified Sparks EC Visit Sync mock records (Number, Child, BU, Status, FTS, TimeStamp, _response_key, ecId)
+  // EC001 resolves to 12/15 Daily Leads (80%) and 1/2 Daily Booking (50%)
+  // EC002 resolves to 16/15 Daily Leads (107%) and 2/2 Daily Booking (100%)
+  const leadActivities: LeadActivityRecord[] = [
+    // ==================== EC001 LEAD & BOOKING ACTIVITIES ====================
+    // 1. Duplicate Number x Child x BU on the same day -> counts ONCE for Leads
+    {
+      _response_key: 'rk-101a',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0812-8834-1120',
+      Child: 'Kenzo Pratama',
+      BU: 'Spark Sports Academy',
+      Status: 'New Lead',
+      FTS: `${today}T09:00:00+07:00`,
+      TimeStamp: `${today}T09:00:00+07:00`,
+    },
+    {
+      _response_key: 'rk-101b',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '+62 812 8834 1120',
+      Child: '  kenzo pratama ',
+      BU: 'spark sports academy',
+      Status: 'Follow Up',
+      FTS: `${today}T11:30:00+07:00`,
+      TimeStamp: `${today}T11:30:00+07:00`,
+    },
+    // 2. Same phone number, DIFFERENT Child -> counts separately (+1 Lead)
+    {
+      _response_key: 'rk-102',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0812-8834-1120',
+      Child: 'Kenzia Pratama',
+      BU: 'Spark Sports Academy',
+      Status: 'Contacted',
+      FTS: `${today}T10:00:00+07:00`,
+      TimeStamp: `${today}T10:00:00+07:00`,
+    },
+    // 3. Same Child, DIFFERENT BU -> counts separately (+1 Lead)
+    {
+      _response_key: 'rk-103',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0812-8834-1120',
+      Child: 'Kenzo Pratama',
+      BU: 'Coding Bee Academy',
+      Status: 'No Answer',
+      FTS: `${today}T10:15:00+07:00`,
+      TimeStamp: `${today}T10:15:00+07:00`,
+    },
+    // 4. Empty Child with valid Number & BU (deduplicates via Number x BU) (+1 Lead)
+    {
+      _response_key: 'rk-104a',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0813-9901-4452',
+      Child: '',
+      BU: 'Coding Bee Academy',
+      Status: 'New Lead',
+      FTS: `${today}T08:15:00+07:00`,
+      TimeStamp: `${today}T08:15:00+07:00`,
+    },
+    {
+      _response_key: 'rk-104b',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '6281399014452',
+      Child: null,
+      BU: 'coding bee academy',
+      Status: 'Follow Up',
+      FTS: `${today}T13:00:00+07:00`,
+      TimeStamp: `${today}T13:00:00+07:00`,
+    },
+    // 5. Missing Number/BU -> falls back to _response_key (+2 Leads)
+    {
+      _response_key: 'rk-105',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: null,
+      Child: 'Rafa Ramadhan',
+      BU: 'Coding Bee Academy',
+      Status: 'Warm Lead',
+      FTS: `${today}T09:45:00+07:00`,
+      TimeStamp: `${today}T09:45:00+07:00`,
+    },
+    {
+      _response_key: 'rk-106',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0811-8765-234',
+      Child: 'Gavin Santoso',
+      BU: '',
+      Status: 'Interested',
+      FTS: `${today}T12:10:00+07:00`,
+      TimeStamp: `${today}T12:10:00+07:00`,
+    },
+    // 6. Multiple booking statuses for SAME identity on SAME day + same identity booking on yesterday
+    // Counts ONCE for today's Leads and ONCE for today's Bookings
+    {
+      _response_key: 'rk-107-prev',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0818-2211-9043',
+      Child: 'Clarissa Tan',
+      BU: 'Kidea Preschool',
+      Status: 'Booking Via Chat',
+      FTS: `${yesterday}T14:00:00+07:00`,
+      TimeStamp: `${yesterday}T14:00:00+07:00`,
+    },
+    {
+      _response_key: 'rk-107a',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0818-2211-9043',
+      Child: 'Clarissa Tan',
+      BU: 'Kidea Preschool',
+      Status: 'Booking Tatap Muka',
+      FTS: `${today}T10:30:00+07:00`,
+      TimeStamp: `${today}T11:00:00+07:00`,
+    },
+    {
+      _response_key: 'rk-107b',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '+6281822119043',
+      Child: 'clarissa tan',
+      BU: 'kidea preschool',
+      Status: 'Rescheduled',
+      FTS: `${today}T10:30:00+07:00`,
+      TimeStamp: `${today}T15:20:00+07:00`,
+    },
+    // 7. Timestamp near midnight UTC: yesterday 17:05Z === today 00:05 WIB (+1 Lead)
+    {
+      _response_key: 'rk-108',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0812-3345-6678',
+      Child: 'Nadia Kusuma',
+      BU: 'Spark Sports Academy',
+      Status: 'New Lead',
+      FTS: `${yesterday}T17:05:00.000Z`,
+      TimeStamp: `${yesterday}T17:05:00.000Z`,
+    },
+    // Excluded midnight UTC boundary: yesterday 16:55Z === yesterday 23:55 WIB
+    {
+      _response_key: 'rk-108-yesterday',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0812-9999-0001',
+      Child: 'Tari Wulandari',
+      BU: 'Kidea Preschool',
+      Status: 'Booking Via Schedule',
+      FTS: `${yesterday}T16:55:00.000Z`,
+      TimeStamp: `${yesterday}T16:55:00.000Z`,
+    },
+    // Excluded blank Status record on today
+    {
+      _response_key: 'rk-109-blank',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0812-7777-8888',
+      Child: 'Anak Tanpa Status',
+      BU: 'Kidea Preschool',
+      Status: '   ',
+      FTS: `${today}T14:00:00+07:00`,
+      TimeStamp: `${today}T14:00:00+07:00`,
+    },
+    // 4 additional unique leads for EC001 today (non-booking statuses) -> total 12 Leads
+    {
+      _response_key: 'rk-110',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0812-5500-1001',
+      Child: 'Alvaro Wijaya',
+      BU: 'Spark Sports Academy',
+      Status: 'New Lead',
+      FTS: `${today}T09:15:00+07:00`,
+      TimeStamp: `${today}T09:15:00+07:00`,
+    },
+    {
+      _response_key: 'rk-111',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0813-5500-1002',
+      Child: 'Bianca Putri',
+      BU: 'Coding Bee Academy',
+      Status: 'Contacted',
+      FTS: `${today}T10:45:00+07:00`,
+      TimeStamp: `${today}T10:45:00+07:00`,
+    },
+    {
+      _response_key: 'rk-112',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0817-5500-1003',
+      Child: 'Caleb Hartono',
+      BU: 'Kidea Preschool',
+      Status: 'Follow Up',
+      FTS: `${today}T13:20:00+07:00`,
+      TimeStamp: `${today}T13:20:00+07:00`,
+    },
+    {
+      _response_key: 'rk-113',
+      ecId: 'ec-001',
+      ecCode: 'EC001',
+      Number: '0819-5500-1004',
+      Child: 'Delilah Kusuma',
+      BU: 'Spark Sports Academy',
+      Status: 'Interested',
+      FTS: `${today}T14:50:00+07:00`,
+      TimeStamp: `${today}T14:50:00+07:00`,
+    },
+
+    // ==================== EC002 LEAD & BOOKING ACTIVITIES ====================
+    // 2 Bookings today + 14 other leads today = 16 Leads (107%), 2 Bookings (100%)
+    {
+      _response_key: 'rk-201',
+      ecId: 'ec-002',
+      ecCode: 'EC002',
+      Number: '0819-8877-6655',
+      Child: 'Bintang Pramudya',
+      BU: 'Spark Sports Academy',
+      Status: 'Booking Via Schedule',
+      FTS: `${today}T09:30:00+07:00`,
+      TimeStamp: `${today}T09:30:00+07:00`,
+    },
+    {
+      _response_key: 'rk-202',
+      ecId: 'ec-002',
+      ecCode: 'EC002',
+      Number: '0812-6655-4433',
+      Child: 'Celine Natasha',
+      BU: 'Coding Bee Academy',
+      Status: 'Booking Via Chat',
+      FTS: `${today}T10:15:00+07:00`,
+      TimeStamp: `${today}T10:15:00+07:00`,
+    },
+    ...Array.from({ length: 14 }, (_, idx) => ({
+      _response_key: `rk-20${idx + 3}`,
+      ecId: 'ec-002',
+      ecCode: 'EC002',
+      Number: `0812-9000-00${String(idx + 10).padStart(2, '0')}`,
+      Child: `Siswa EC2 ${idx + 1}`,
+      BU: idx % 2 === 0 ? 'Spark Sports Academy' : 'Kidea Preschool',
+      Status: idx % 3 === 0 ? 'New Lead' : idx % 3 === 1 ? 'Follow Up' : 'Contacted',
+      FTS: `${today}T${String(8 + (idx % 9)).padStart(2, '0')}:20:00+07:00`,
+      TimeStamp: `${today}T${String(8 + (idx % 9)).padStart(2, '0')}:20:00+07:00`,
+    })),
   ];
 
   const trials: TrialRecord[] = [
@@ -173,14 +394,13 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
       centerName: 'Puri Indah',
       trialDate: inThreeDays,
       trialTime: '09:30 WIB',
-      bookingCreatedDate: today, // 1 booking today for EC001
+      bookingCreatedDate: today,
       isUpcomingQueue: true,
       trialStatus: 'Belum Trial',
       attendance: null,
       paymentConversion: null,
       noPaidReason: null,
     },
-    // Past / Completed Trial Results for EC001
     {
       id: 'tr-107',
       ecId: 'ec-001',
@@ -247,7 +467,7 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
       trialStatus: 'Sudah Trial',
       attendance: 'Hadir',
       paymentConversion: 'Not Paid',
-      noPaidReason: null, // Belum ada alasan -> tampilkan '-'
+      noPaidReason: null,
     },
     {
       id: 'tr-111',
@@ -263,7 +483,7 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
       isUpcomingQueue: false,
       trialStatus: 'Sudah Trial',
       attendance: 'Tidak Hadir',
-      paymentConversion: null, // Belum update payment conversion
+      paymentConversion: null,
       noPaidReason: null,
     },
 
@@ -329,7 +549,7 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
       centerName: 'Kemang Village',
       trialDate: inTwoDays,
       trialTime: '15:00 WIB',
-      bookingCreatedDate: today, // Booking 1 today for EC002
+      bookingCreatedDate: today,
       isUpcomingQueue: true,
       trialStatus: 'Belum Trial',
       attendance: null,
@@ -346,14 +566,13 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
       centerName: 'BSD City',
       trialDate: inThreeDays,
       trialTime: '13:30 WIB',
-      bookingCreatedDate: today, // Booking 2 today for EC002
+      bookingCreatedDate: today,
       isUpcomingQueue: true,
       trialStatus: 'Belum Trial',
       attendance: null,
       paymentConversion: null,
       noPaidReason: null,
     },
-    // Past / Completed Trial Results for EC002
     {
       id: 'tr-206',
       ecId: 'ec-002',
@@ -407,7 +626,6 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
     },
   ];
 
-  // Pre-seeded follow-up logs so prototype immediately shows both Pending & WA Dibuka states
   const initialFollowUpLogs: FollowUpLog[] = [
     {
       trialId: 'tr-101',
@@ -426,12 +644,10 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
     },
   ];
 
-  // Pre-seed EC002 as already checked in today? Let's keep EC001 not checked-in (so user can test Check-in button right away!)
-  // and EC002 not checked-in either, or checked in earlier? Actually keeping both fresh for today lets user test Check-in on either account, OR let's keep EC001 unchecked so user immediately sees Check-in flow!
   const initialCheckIns: DailyCheckIn[] = [];
 
   return {
-    leads,
+    leadActivities,
     trials,
     initialCheckIns,
     initialFollowUpLogs,

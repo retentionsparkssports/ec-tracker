@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { BrandLogo } from './components/BrandLogo';
 import { ProfileSheet } from './components/ProfileSheet';
@@ -10,12 +10,19 @@ import { ResultsPage } from './pages/ResultsPage';
 import { TrialsPage } from './pages/TrialsPage';
 import { getActiveSession, signOutSession } from './services/authService';
 import {
-  createDailyCheckIn,
+  getCheckInRecord,
+  saveCheckInRecord,
+} from './services/checkInStorageService';
+import {
   filterTrialsByEc,
-  getTodayCheckInForEc,
   getUpcomingTrialsForEc,
-  recordFollowUpClick,
 } from './services/ecDataService';
+import {
+  getFollowUpHistory,
+  resolveTrialStableId,
+  saveFollowUpRecord,
+  seedFollowUpRecordsIfUninitialized,
+} from './services/followUpStorageService';
 import { DailyCheckIn, EcProfile, FollowUpLog, NavTab } from './types/ec';
 import { calculateTrialCountdown, getTodayDateString } from './utils/dateUtils';
 import { calculateDailyPerformance } from './utils/performanceUtils';
@@ -26,16 +33,50 @@ export default function App() {
   );
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [todayStr, setTodayStr] = useState<string>(() => getTodayDateString());
 
-  const [mockDataset] = useState(() => buildInitialMockData());
-  const [checkIns, setCheckIns] = useState<DailyCheckIn[]>(
-    () => mockDataset.initialCheckIns
-  );
-  const [followUpLogs, setFollowUpLogs] = useState<FollowUpLog[]>(
-    () => mockDataset.initialFollowUpLogs
-  );
+  const [mockDataset] = useState(() => {
+    const dataset = buildInitialMockData();
+    seedFollowUpRecordsIfUninitialized(dataset.initialFollowUpLogs, dataset.trials);
+    return dataset;
+  });
+  const [todayCheckIn, setTodayCheckIn] = useState<DailyCheckIn | null>(() => {
+    const session = getActiveSession();
+    return session ? getCheckInRecord(session.id, getTodayDateString()) : null;
+  });
+  const [followUpLogs, setFollowUpLogs] = useState<FollowUpLog[]>(() => {
+    const session = getActiveSession();
+    return session ? getFollowUpHistory(session.id) : [];
+  });
 
-  const todayStr = getTodayDateString();
+  // Sync check-in and follow-up state whenever logged-in EC or Asia/Jakarta calendar date changes
+  useEffect(() => {
+    if (!activeProfile) {
+      setTodayCheckIn(null);
+      setFollowUpLogs([]);
+      return;
+    }
+    setTodayCheckIn(getCheckInRecord(activeProfile.id, todayStr));
+    setFollowUpLogs(getFollowUpHistory(activeProfile.id));
+  }, [activeProfile, todayStr]);
+
+  // Watch for Asia/Jakarta midnight date rollovers while tab stays open
+  useEffect(() => {
+    const syncJakartaDate = () => {
+      const currentJakartaDate = getTodayDateString();
+      setTodayStr((prev) => (prev !== currentJakartaDate ? currentJakartaDate : prev));
+    };
+
+    const intervalId = window.setInterval(syncJakartaDate, 30_000);
+    window.addEventListener('focus', syncJakartaDate);
+    document.addEventListener('visibilitychange', syncJakartaDate);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncJakartaDate);
+      document.removeEventListener('visibilitychange', syncJakartaDate);
+    };
+  }, []);
 
   const ecTrials = useMemo(() => {
     if (!activeProfile) return [];
@@ -47,20 +88,14 @@ export default function App() {
     return getUpcomingTrialsForEc(mockDataset.trials, activeProfile.id);
   }, [mockDataset.trials, activeProfile]);
 
-  const todayCheckIn = useMemo(() => {
-    if (!activeProfile) return null;
-    return getTodayCheckInForEc(checkIns, activeProfile.id, todayStr);
-  }, [checkIns, activeProfile, todayStr]);
-
   const dailyPerformance = useMemo(() => {
     if (!activeProfile) return null;
     return calculateDailyPerformance(
-      mockDataset.leads,
-      mockDataset.trials,
+      mockDataset.leadActivities,
       activeProfile.id,
       todayStr
     );
-  }, [mockDataset.leads, mockDataset.trials, activeProfile, todayStr]);
+  }, [mockDataset.leadActivities, activeProfile, todayStr]);
 
   const { pendingFollowUpCount, urgentTrialsCount } = useMemo(() => {
     if (!activeProfile) {
@@ -90,7 +125,11 @@ export default function App() {
   }, [upcomingTrials, followUpLogs, activeProfile, todayStr]);
 
   const handleLoginSuccess = (profile: EcProfile) => {
+    const currentJakartaDate = getTodayDateString();
+    setTodayStr(currentJakartaDate);
     setActiveProfile(profile);
+    setTodayCheckIn(getCheckInRecord(profile.id, currentJakartaDate));
+    setFollowUpLogs(getFollowUpHistory(profile.id));
     setActiveTab('home');
     setIsProfileOpen(false);
   };
@@ -99,19 +138,31 @@ export default function App() {
     signOutSession();
     setIsProfileOpen(false);
     setActiveProfile(null);
+    setTodayCheckIn(null);
+    setFollowUpLogs([]);
     setActiveTab('home');
   };
 
   const handleDailyCheckIn = () => {
     if (!activeProfile) return;
-    setCheckIns((prev) => createDailyCheckIn(prev, activeProfile.id, new Date()));
+    const saved = saveCheckInRecord(activeProfile.id, new Date());
+    setTodayCheckIn(saved);
   };
 
   const handleFollowUpClick = (trialId: string) => {
     if (!activeProfile) return;
-    setFollowUpLogs((prev) =>
-      recordFollowUpClick(prev, trialId, activeProfile.id, new Date())
+    const targetTrial = upcomingTrials.find(
+      (trial) => resolveTrialStableId(trial) === trialId
     );
+    if (!targetTrial) return;
+
+    saveFollowUpRecord(activeProfile.id, trialId, {
+      childName: targetTrial.childName,
+      parentName: targetTrial.parentName,
+      parentWhatsapp: targetTrial.parentWhatsapp,
+      clickedAt: new Date(),
+    });
+    setFollowUpLogs(getFollowUpHistory(activeProfile.id));
   };
 
   if (!activeProfile || !dailyPerformance) {

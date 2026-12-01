@@ -1,7 +1,7 @@
 import {
   DailyCheckIn,
   FollowUpLog,
-  LeadRecord,
+  LeadActivityRecord,
   TrialRecord,
 } from '../types/ec';
 import { calculateTrialCountdown, getTodayDateString } from '../utils/dateUtils';
@@ -9,8 +9,11 @@ import { calculateTrialCountdown, getTodayDateString } from '../utils/dateUtils'
 /**
  * Filters records by EC ID (mirrors future Supabase RLS policy `ec_id = auth.uid()`).
  */
-export function filterLeadsByEc(leads: LeadRecord[], ecId: string): LeadRecord[] {
-  return leads.filter((lead) => lead.ecId === ecId);
+export function filterLeadActivitiesByEc(
+  records: LeadActivityRecord[],
+  ecId: string
+): LeadActivityRecord[] {
+  return records.filter((record) => record.ecId === ecId);
 }
 
 export function filterTrialsByEc(trials: TrialRecord[], ecId: string): TrialRecord[] {

@@ -34,7 +34,7 @@ export function FilterBar<T extends string>({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(item.value)}
-            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544] ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544] ${
               isActive
                 ? 'bg-[#0F2544] text-white border-[#0F2544] shadow-xs'
                 : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-[#0F2544]'
