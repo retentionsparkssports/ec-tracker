@@ -50,7 +50,10 @@ export type AttendanceStatus = 'Hadir' | 'Tidak Hadir' | null;
 export type PaymentConversionStatus = 'Paid' | 'Not Paid' | null;
 
 export interface TrialRecord {
+  /** Primary permanent record ID from database */
   id: string;
+  /** Optional fallback source key from Google Sheets sync when DB id is not yet assigned */
+  _response_key?: string | null;
   ecId: string;
   childName: string;
   parentName: string;

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { formatTimeWib, getTodayDateString } from '../utils/dateUtils';
 import {
   CHECKIN_STORAGE_KEY,
@@ -21,142 +22,130 @@ function createMemoryStorage(): StorageLike & { store: Map<string, string> } {
   };
 }
 
-function assertEqual<T>(actual: T, expected: T, message: string): void {
-  if (actual !== expected) {
-    throw new Error(
-      `Assertion failed: ${message}\n  Expected: ${String(expected)}\n  Actual:   ${String(actual)}`
-    );
-  }
-}
-
-function runTest(name: string, fn: () => void): void {
-  fn();
-  console.log(`PASS: ${name}`);
-}
-
 const DEC_1_MORNING_WIB = new Date('2026-12-01T01:30:00.000Z'); // 08:30 WIB on 2026-12-01
 const DEC_1_AFTERNOON_WIB = new Date('2026-12-01T07:45:00.000Z'); // 14:45 WIB on 2026-12-01
 const DEC_1_LATE_NIGHT_WIB = new Date('2026-12-01T16:59:59.000Z'); // 23:59:59 WIB on 2026-12-01
 const DEC_2_MIDNIGHT_WIB = new Date('2026-12-01T17:00:00.000Z'); // 00:00:00 WIB on 2026-12-02
 
-// 1 & 2: EC001 checks in and persists across simulated refresh
-runTest('1 & 2. EC001 check-in persists in localStorage across refresh', () => {
-  const storage = createMemoryStorage();
+describe('Daily Check-in persistence service', () => {
+  it('1 & 2. Persists EC001 check-in in localStorage across simulated refresh', () => {
+    const storage = createMemoryStorage();
 
-  assertEqual(hasCheckedInToday('ec-001', DEC_1_MORNING_WIB, storage), false, 'Before check-in should be false');
+    expect(hasCheckedInToday('ec-001', DEC_1_MORNING_WIB, storage)).toBe(false);
 
-  const saved = saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
-  assertEqual(saved.ecId, 'ec-001', 'Saved ecId matches');
-  assertEqual(saved.date, '2026-12-01', 'Saved Jakarta date matches');
-  assertEqual(saved.checkedInAt, '2026-12-01T01:30:00.000Z', 'Saved ISO timestamp matches');
+    const saved = saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
+    expect(saved.ecId).toBe('ec-001');
+    expect(saved.date).toBe('2026-12-01');
+    expect(saved.checkedInAt).toBe('2026-12-01T01:30:00.000Z');
 
-  // Simulate app reload by reading freshly from serialized JSON in storage
-  const rawStored = storage.getItem(CHECKIN_STORAGE_KEY);
-  assertEqual(typeof rawStored, 'string', 'Record is serialized into localStorage');
+    const rawStored = storage.getItem(CHECKIN_STORAGE_KEY);
+    expect(typeof rawStored).toBe('string');
 
-  const reloadedStorage = createMemoryStorage();
-  reloadedStorage.setItem(CHECKIN_STORAGE_KEY, rawStored!);
+    const reloadedStorage = createMemoryStorage();
+    reloadedStorage.setItem(CHECKIN_STORAGE_KEY, rawStored!);
 
-  assertEqual(hasCheckedInToday('ec-001', DEC_1_AFTERNOON_WIB, reloadedStorage), true, 'After refresh still checked in');
-  const reloadedRecord = getCheckInRecord('ec-001', '2026-12-01', reloadedStorage);
-  assertEqual(reloadedRecord?.checkedInAt, '2026-12-01T01:30:00.000Z', 'Timestamp preserved after refresh');
-});
+    expect(hasCheckedInToday('ec-001', DEC_1_AFTERNOON_WIB, reloadedStorage)).toBe(true);
+    const reloadedRecord = getCheckInRecord('ec-001', '2026-12-01', reloadedStorage);
+    expect(reloadedRecord?.checkedInAt).toBe('2026-12-01T01:30:00.000Z');
+  });
 
-// 3 & 4: Logout/Login and EC isolation (EC001 vs EC002)
-runTest('3 & 4. Logout preserves records and EC002 status is independent from EC001', () => {
-  const storage = createMemoryStorage();
+  it('3 & 4. Preserves records on logout and isolates EC002 from EC001', () => {
+    const storage = createMemoryStorage();
 
-  saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
+    saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
+    expect(hasCheckedInToday('ec-002', DEC_1_MORNING_WIB, storage)).toBe(false);
 
-  // Logout does not clear storage; EC002 logs in on same day
-  assertEqual(hasCheckedInToday('ec-002', DEC_1_MORNING_WIB, storage), false, 'EC002 should not be checked in yet');
+    const ec2Saved = saveCheckInRecord('ec-002', DEC_1_AFTERNOON_WIB, storage);
+    expect(ec2Saved.date).toBe('2026-12-01');
+    expect(hasCheckedInToday('ec-002', DEC_1_AFTERNOON_WIB, storage)).toBe(true);
 
-  // EC002 checks in independently
-  const ec2Saved = saveCheckInRecord('ec-002', DEC_1_AFTERNOON_WIB, storage);
-  assertEqual(ec2Saved.date, '2026-12-01', 'EC002 check-in date is 2026-12-01');
-  assertEqual(hasCheckedInToday('ec-002', DEC_1_AFTERNOON_WIB, storage), true, 'EC002 is now checked in');
+    const ec1Restored = getCheckInRecord('ec-001', '2026-12-01', storage);
+    expect(ec1Restored?.checkedInAt).toBe('2026-12-01T01:30:00.000Z');
+  });
 
-  // EC001 logs back in and still sees its original morning check-in
-  const ec1Restored = getCheckInRecord('ec-001', '2026-12-01', storage);
-  assertEqual(ec1Restored?.checkedInAt, '2026-12-01T01:30:00.000Z', 'EC001 original check-in restored after switching accounts');
-});
+  it('5. Prevents duplicate check-in for same EC on same Jakarta day and preserves original timestamp', () => {
+    const storage = createMemoryStorage();
 
-// 5: EC001 cannot check in twice on the same day
-runTest('5. Prevents duplicate check-in for same EC on same Jakarta day and preserves original timestamp', () => {
-  const storage = createMemoryStorage();
+    const first = saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
+    const second = saveCheckInRecord('ec-001', DEC_1_LATE_NIGHT_WIB, storage);
 
-  const first = saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
-  const second = saveCheckInRecord('ec-001', DEC_1_LATE_NIGHT_WIB, storage);
+    expect(first.checkedInAt).toBe('2026-12-01T01:30:00.000Z');
+    expect(second.checkedInAt).toBe('2026-12-01T01:30:00.000Z');
+    expect(getCheckInHistory('ec-001', storage)).toHaveLength(1);
+  });
 
-  assertEqual(first.checkedInAt, '2026-12-01T01:30:00.000Z', 'First check-in timestamp stored');
-  assertEqual(second.checkedInAt, '2026-12-01T01:30:00.000Z', 'Second check-in on same day does not overwrite timestamp');
-  assertEqual(getCheckInHistory('ec-001', storage).length, 1, 'Only 1 record exists for Dec 1');
-});
+  it('6 & 7. Unlocks new check-in on next Jakarta calendar day while preserving historical records', () => {
+    const storage = createMemoryStorage();
 
-// 6 & 7: Next Jakarta calendar day allows new check-in & preserves history
-runTest('6 & 7. Next Jakarta calendar day unlocks new check-in while preserving historical records', () => {
-  const storage = createMemoryStorage();
+    saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
 
-  saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
+    expect(getTodayDateString(DEC_1_LATE_NIGHT_WIB)).toBe('2026-12-01');
+    expect(hasCheckedInToday('ec-001', DEC_1_LATE_NIGHT_WIB, storage)).toBe(true);
 
-  // At 23:59:59 WIB (16:59:59 UTC), it is still Dec 1 in Asia/Jakarta
-  assertEqual(getTodayDateString(DEC_1_LATE_NIGHT_WIB), '2026-12-01', '23:59:59 WIB is still Dec 1');
-  assertEqual(hasCheckedInToday('ec-001', DEC_1_LATE_NIGHT_WIB, storage), true, 'Still checked in at 23:59:59 WIB');
+    expect(getTodayDateString(DEC_2_MIDNIGHT_WIB)).toBe('2026-12-02');
+    expect(hasCheckedInToday('ec-001', DEC_2_MIDNIGHT_WIB, storage)).toBe(false);
 
-  // At 00:00:00 WIB (17:00:00 UTC), Jakarta date rolls over to Dec 2
-  assertEqual(getTodayDateString(DEC_2_MIDNIGHT_WIB), '2026-12-02', '00:00:00 WIB is Dec 2');
-  assertEqual(hasCheckedInToday('ec-001', DEC_2_MIDNIGHT_WIB, storage), false, 'New check-in available on Dec 2 WIB');
+    const dec2CheckIn = saveCheckInRecord('ec-001', DEC_2_MIDNIGHT_WIB, storage);
+    expect(dec2CheckIn.date).toBe('2026-12-02');
 
-  const dec2CheckIn = saveCheckInRecord('ec-001', DEC_2_MIDNIGHT_WIB, storage);
-  assertEqual(dec2CheckIn.date, '2026-12-02', 'Dec 2 check-in recorded');
+    const history = getCheckInHistory('ec-001', storage);
+    expect(history).toHaveLength(2);
+    expect(history[0].date).toBe('2026-12-02');
+    expect(history[1].date).toBe('2026-12-01');
+  });
 
-  const history = getCheckInHistory('ec-001', storage);
-  assertEqual(history.length, 2, 'Both Dec 1 and Dec 2 records are retained');
-  assertEqual(history[0].date, '2026-12-02', 'Newest date appears first');
-  assertEqual(history[1].date, '2026-12-01', 'Historical Dec 1 record remains intact');
-});
+  it('8. Displays check-in time consistently in WIB', () => {
+    const storage = createMemoryStorage();
+    const saved = saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
+    expect(formatTimeWib(saved.checkedInAt)).toBe('08:30 WIB');
 
-// 8: Check-in time is consistently displayed in WIB regardless of host timezone
-runTest('8. Displays check-in time consistently in WIB', () => {
-  const storage = createMemoryStorage();
-  const saved = saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, storage);
-  assertEqual(formatTimeWib(saved.checkedInAt), '08:30 WIB', 'Displays 08:30 WIB consistently');
+    const midnightSaved = saveCheckInRecord('ec-001', DEC_2_MIDNIGHT_WIB, storage);
+    expect(formatTimeWib(midnightSaved.checkedInAt)).toBe('00:00 WIB');
+  });
 
-  const midnightSaved = saveCheckInRecord('ec-001', DEC_2_MIDNIGHT_WIB, storage);
-  assertEqual(formatTimeWib(midnightSaved.checkedInAt), '00:00 WIB', 'Displays 00:00 WIB consistently');
-});
+  it('9. Handles missing, malformed, or partially corrupted localStorage safely', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(CHECKIN_STORAGE_KEY, '{not-valid-json');
+    expect(getCheckInRecord('ec-001', '2026-12-01', storage)).toBeNull();
+    expect(getCheckInHistory('ec-001', storage)).toHaveLength(0);
 
-// 9: Corrupted or invalid localStorage recovery
-runTest('9. Handles missing, malformed, or partially corrupted localStorage safely', () => {
-  const storage = createMemoryStorage();
-  storage.setItem(CHECKIN_STORAGE_KEY, '{not-valid-json');
-  assertEqual(getCheckInRecord('ec-001', '2026-12-01', storage), null, 'Malformed JSON returns null safely');
-  assertEqual(getCheckInHistory('ec-001', storage).length, 0, 'Malformed JSON history is empty array');
+    storage.setItem(CHECKIN_STORAGE_KEY, '["bad"]');
+    expect(hasCheckedInToday('ec-001', DEC_1_MORNING_WIB, storage)).toBe(false);
 
-  // Array instead of object map
-  storage.setItem(CHECKIN_STORAGE_KEY, '["bad"]');
-  assertEqual(hasCheckedInToday('ec-001', DEC_1_MORNING_WIB, storage), false, 'Array payload returns false safely');
+    storage.setItem(
+      CHECKIN_STORAGE_KEY,
+      JSON.stringify({
+        'ec-001::2026-12-01': {
+          ecId: 'ec-001',
+          date: '2026-12-01',
+          checkedInAt: '2026-12-01T01:30:00.000Z',
+        },
+        'corrupt-entry': {
+          ecId: 'ec-001',
+          date: 'bad-date',
+          checkedInAt: 'not-a-timestamp',
+        },
+      })
+    );
 
-  // Partially corrupted map keeps valid records and drops invalid entries
-  storage.setItem(
-    CHECKIN_STORAGE_KEY,
-    JSON.stringify({
-      'ec-001::2026-12-01': {
-        ecId: 'ec-001',
-        date: '2026-12-01',
-        checkedInAt: '2026-12-01T01:30:00.000Z',
+    const history = getCheckInHistory('ec-001', storage);
+    expect(history).toHaveLength(1);
+    expect(history[0].date).toBe('2026-12-01');
+  });
+
+  it('10. Fails gracefully when storage is unavailable or throws on write', () => {
+    expect(getCheckInRecord('ec-001', '2026-12-01', null)).toBeNull();
+    expect(hasCheckedInToday('ec-001', DEC_1_MORNING_WIB, null)).toBe(false);
+
+    const throwingStorage: StorageLike = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
       },
-      'corrupt-entry': {
-        ecId: 'ec-001',
-        date: 'bad-date',
-        checkedInAt: 'not-a-timestamp',
-      },
-    })
-  );
+    };
 
-  const history = getCheckInHistory('ec-001', storage);
-  assertEqual(history.length, 1, 'Drops corrupted entry while preserving valid record');
-  assertEqual(history[0].date, '2026-12-01', 'Valid entry preserved');
+    const record = saveCheckInRecord('ec-001', DEC_1_MORNING_WIB, throwingStorage);
+    expect(record.ecId).toBe('ec-001');
+    expect(record.date).toBe('2026-12-01');
+  });
 });
-
-console.log('All Daily Check-in persistence tests passed.');

@@ -3,6 +3,7 @@ import { CalendarX2 } from 'lucide-react';
 import { FilterBar, FilterItem } from '../components/FilterBar';
 import { TrialCard } from '../components/TrialCard';
 import { sortUpcomingTrials } from '../services/ecDataService';
+import { resolveTrialStableId } from '../services/followUpStorageService';
 import {
   FollowUpLog,
   TrialFilterOption,
@@ -53,7 +54,7 @@ export const TrialsPage: React.FC<TrialsPageProps> = ({
 
     for (const trial of sortedTrials) {
       const countdown = calculateTrialCountdown(trial.trialDate, todayStr);
-      const hasFollowUp = followUpMap.has(trial.id);
+      const hasFollowUp = followUpMap.has(resolveTrialStableId(trial));
 
       if (countdown.isHMinusOne) hMinusOne += 1;
       if (countdown.isToday) today += 1;
@@ -92,7 +93,7 @@ export const TrialsPage: React.FC<TrialsPageProps> = ({
   const filteredTrials = useMemo(() => {
     return sortedTrials.filter((trial) => {
       const countdown = calculateTrialCountdown(trial.trialDate, todayStr);
-      const isDone = followUpMap.has(trial.id);
+      const isDone = followUpMap.has(resolveTrialStableId(trial));
 
       switch (activeFilter) {
         case 'h-1':
@@ -144,15 +145,18 @@ export const TrialsPage: React.FC<TrialsPageProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredTrials.map((trial) => (
-            <TrialCard
-              key={trial.id}
-              trial={trial}
-              followUpLog={followUpMap.get(trial.id) ?? null}
-              referenceDateStr={todayStr}
-              onFollowUpClick={onFollowUpClick}
-            />
-          ))}
+          {filteredTrials.map((trial) => {
+            const stableId = resolveTrialStableId(trial);
+            return (
+              <TrialCard
+                key={stableId}
+                trial={trial}
+                followUpLog={followUpMap.get(stableId) ?? null}
+                referenceDateStr={todayStr}
+                onFollowUpClick={onFollowUpClick}
+              />
+            );
+          })}
         </div>
       )}
 

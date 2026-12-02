@@ -39,16 +39,26 @@ function getDefaultStorage(): StorageLike | null {
 }
 
 /**
- * Resolves a stable identifier for a trial record:
- * 1. Existing record id
- * 2. _response_key if present
- * 3. Deterministic composite fallback from trial fields (never array index)
+ * Resolves a deterministic, stable identifier for a trial record.
+ * Never depends on array index or mutable display order.
+ *
+ * Priority hierarchy:
+ * 1. Permanent database ID (`trial.id`) — primary identity in production
+ * 2. Google Sheets source key (`trial._response_key`) — fallback before DB ID exists
+ * 3. Temporary composite fallback from EC, normalized phone, child, BU, and trial date
+ *    (strictly for legacy prototype compatibility; not intended as a permanent production ID)
  */
 export function resolveTrialStableId(
   trial: Pick<
     TrialRecord,
-    'id' | 'ecId' | 'childName' | 'parentWhatsapp' | 'businessUnit' | 'trialDate'
-  > & { _response_key?: string | null }
+    | 'id'
+    | '_response_key'
+    | 'ecId'
+    | 'childName'
+    | 'parentWhatsapp'
+    | 'businessUnit'
+    | 'trialDate'
+  >
 ): string {
   if (typeof trial.id === 'string' && trial.id.trim().length > 0) {
     return trial.id.trim();

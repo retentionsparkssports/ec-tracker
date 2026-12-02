@@ -26,6 +26,7 @@ import {
 import { DailyCheckIn, EcProfile, FollowUpLog, NavTab } from './types/ec';
 import { calculateTrialCountdown, getTodayDateString } from './utils/dateUtils';
 import { calculateDailyPerformance } from './utils/performanceUtils';
+import { validateIndonesianWhatsappNumber } from './utils/whatsappUtils';
 
 export default function App() {
   const [activeProfile, setActiveProfile] = useState<EcProfile | null>(() =>
@@ -112,7 +113,7 @@ export default function App() {
     let urgent = 0;
 
     for (const trial of upcomingTrials) {
-      if (!clickedSet.has(trial.id)) {
+      if (!clickedSet.has(resolveTrialStableId(trial))) {
         pending += 1;
       }
       const countdown = calculateTrialCountdown(trial.trialDate, todayStr);
@@ -154,7 +155,9 @@ export default function App() {
     const targetTrial = upcomingTrials.find(
       (trial) => resolveTrialStableId(trial) === trialId
     );
-    if (!targetTrial) return;
+    if (!targetTrial || !validateIndonesianWhatsappNumber(targetTrial.parentWhatsapp)) {
+      return;
+    }
 
     saveFollowUpRecord(activeProfile.id, trialId, {
       childName: targetTrial.childName,

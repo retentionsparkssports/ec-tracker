@@ -1,5 +1,6 @@
 import React from 'react';
-import { Calendar, MapPin, MessageCircle, Phone, Check } from 'lucide-react';
+import { AlertCircle, Calendar, Check, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { resolveTrialStableId } from '../services/followUpStorageService';
 import { FollowUpLog, TrialRecord } from '../types/ec';
 import {
   calculateTrialCountdown,
@@ -27,7 +28,7 @@ export const TrialCard: React.FC<TrialCardProps> = ({
 }) => {
   const countdown = calculateTrialCountdown(trial.trialDate, referenceDateStr);
   const formattedDate = formatIndonesianShortDate(trial.trialDate);
-  const isFollowUpDone = Boolean(followUpLog);
+  const stableTrialId = resolveTrialStableId(trial);
 
   const whatsappUrl = buildWhatsappFollowUpUrl({
     phone: trial.parentWhatsapp,
@@ -37,6 +38,9 @@ export const TrialCard: React.FC<TrialCardProps> = ({
     trialDateFormatted: formattedDate,
     trialTime: trial.trialTime,
   });
+
+  const hasValidWhatsapp = whatsappUrl !== null;
+  const isFollowUpDone = hasValidWhatsapp && Boolean(followUpLog);
 
   const countdownBadgeIcon =
     countdown.tone === 'red'
@@ -86,7 +90,11 @@ export const TrialCard: React.FC<TrialCardProps> = ({
 
         <div className="flex items-center gap-2">
           <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-          <span className="font-mono tabular-nums text-slate-700">
+          <span
+            className={`font-mono tabular-nums ${
+              hasValidWhatsapp ? 'text-slate-700' : 'text-rose-600'
+            }`}
+          >
             {formatWhatsappDisplay(trial.parentWhatsapp)}
           </span>
         </div>
@@ -96,42 +104,67 @@ export const TrialCard: React.FC<TrialCardProps> = ({
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-medium text-slate-500">Follow-up:</span>
-            <StatusBadge
-              label={isFollowUpDone ? 'WA Dibuka' : 'Pending'}
-              tone={isFollowUpDone ? 'green' : 'yellow'}
-              icon={isFollowUpDone ? 'check' : 'clock'}
-            />
+            {hasValidWhatsapp ? (
+              <StatusBadge
+                label={isFollowUpDone ? 'WA Dibuka' : 'Pending'}
+                tone={isFollowUpDone ? 'green' : 'yellow'}
+                icon={isFollowUpDone ? 'check' : 'clock'}
+              />
+            ) : (
+              <StatusBadge
+                label="Tidak Valid"
+                tone="red"
+                icon="alert"
+              />
+            )}
           </div>
-          {followUpLog && (
+          {isFollowUpDone && followUpLog && (
             <span className="text-[11px] text-slate-400 tabular-nums">
               Diklik pukul {formatTimeWib(followUpLog.clickedAt)}
             </span>
           )}
+          {!hasValidWhatsapp && (
+            <span className="text-[11px] text-rose-600">
+              Format nomor WhatsApp harus diawali 08 atau +628
+            </span>
+          )}
         </div>
 
-        <a
-          href={whatsappUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => onFollowUpClick(trial.id)}
-          className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544] ${
-            isFollowUpDone
-              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
-              : 'bg-amber-400 hover:bg-amber-300 text-[#0F2544] shadow-2xs'
-          }`}
-        >
-          {isFollowUpDone ? (
-            <>
-              <Check className="w-4 h-4" aria-hidden="true" />
-              <span>WA Dibuka</span>
-            </>
-          ) : (
-            <>
-              <MessageCircle className="w-4 h-4" aria-hidden="true" />
-              <span>Follow-up WhatsApp</span>
-            </>
-          )}
-        </a>
+        {whatsappUrl ? (
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => onFollowUpClick(stableTrialId)}
+            className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544] ${
+              isFollowUpDone
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                : 'bg-amber-400 hover:bg-amber-300 text-[#0F2544] shadow-2xs'
+            }`}
+          >
+            {isFollowUpDone ? (
+              <>
+                <Check className="w-4 h-4" aria-hidden="true" />
+                <span>WA Dibuka</span>
+              </>
+            ) : (
+              <>
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <span>Follow-up WhatsApp</span>
+              </>
+            )}
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" aria-hidden="true" />
+            <span>Nomor WhatsApp tidak valid</span>
+          </button>
+        )}
       </div>
     </article>
   );
