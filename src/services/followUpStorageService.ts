@@ -277,6 +277,29 @@ export function saveFollowUpRecord(
 }
 
 /**
+ * Removes the WA-opened marker for a specific EC and trial.
+ * This restores the follow-up state to Pending and clears its click timestamp.
+ */
+export function removeFollowUpRecord(
+  ecId: string,
+  trialId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  const cleanEcId = ecId.trim();
+  const cleanTrialId = trialId.trim();
+  if (!cleanEcId || !cleanTrialId) return false;
+
+  const allRecords = readAllFollowUps(storage);
+  const key = buildFollowUpKey(cleanEcId, cleanTrialId);
+
+  if (!allRecords[key]) return false;
+
+  delete allRecords[key];
+  writeAllFollowUps(allRecords, storage);
+  return true;
+}
+
+/**
  * Returns true if the given EC has previously clicked WhatsApp follow-up for this trial.
  */
 export function hasFollowUpBeenOpened(
@@ -301,4 +324,25 @@ export function getFollowUpHistory(
   return Object.values(allRecords)
     .filter((record) => record.ecId === cleanEcId)
     .sort((a, b) => b.clickedAt.localeCompare(a.clickedAt));
+}
+
+
+/**
+ * Removes legacy browser records for one EC only after the backend confirms
+ * that the migration request succeeded. Other EC entries remain untouched.
+ */
+export function clearLegacyFollowUpsForEc(
+  ecId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  const cleanEcId = ecId.trim();
+  if (!cleanEcId) return;
+
+  const allRecords = readAllFollowUps(storage);
+  for (const [key, record] of Object.entries(allRecords)) {
+    if (record.ecId === cleanEcId) {
+      delete allRecords[key];
+    }
+  }
+  writeAllFollowUps(allRecords, storage);
 }

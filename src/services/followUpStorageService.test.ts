@@ -17,6 +17,7 @@ import {
   getFollowUpHistory,
   getFollowUpRecord,
   hasFollowUpBeenOpened,
+  removeFollowUpRecord,
   resolveTrialStableId,
   saveFollowUpRecord,
   seedFollowUpRecordsIfUninitialized,
@@ -89,6 +90,35 @@ describe('WhatsApp Follow-up persistence service', () => {
     expect(secondClick.clickedAt).toBe('2026-12-01T02:15:00.000Z');
     expect(formatTimeWib(secondClick.clickedAt)).toBe('09:15 WIB');
     expect(getFollowUpHistory('ec-001', reloadedStorage)).toHaveLength(1);
+  });
+
+  it('restores Pending when a follow-up record is undone and clears its timestamp', () => {
+    const storage = createMemoryStorage();
+
+    saveFollowUpRecord(
+      'ec-001',
+      'tr-102',
+      {
+        childName: 'Alesha Putri',
+        parentName: 'Bapak Hendra Wijaya',
+        parentWhatsapp: '0813-9901-4452',
+        clickedAt: CLICK_TIME_1,
+      },
+      storage
+    );
+
+    expect(hasFollowUpBeenOpened('ec-001', 'tr-102', storage)).toBe(true);
+    expect(getFollowUpRecord('ec-001', 'tr-102', storage)?.clickedAt).toBe(
+      CLICK_TIME_1.toISOString()
+    );
+
+    expect(removeFollowUpRecord('ec-001', 'tr-102', storage)).toBe(true);
+    expect(hasFollowUpBeenOpened('ec-001', 'tr-102', storage)).toBe(false);
+    expect(getFollowUpRecord('ec-001', 'tr-102', storage)).toBeNull();
+    expect(getFollowUpHistory('ec-001', storage)).toHaveLength(0);
+
+    // Repeated undo is safe and does not affect another EC's record.
+    expect(removeFollowUpRecord('ec-001', 'tr-102', storage)).toBe(false);
   });
 
   it('6-8. Preserves follow-up history on logout/login and isolates EC001 from EC002', () => {

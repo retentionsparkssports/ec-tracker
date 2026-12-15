@@ -23,6 +23,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ trials }) => {
       'sudah-trial': sortedRecords.filter((t) => t.trialStatus === 'Sudah Trial').length,
       paid: sortedRecords.filter((t) => t.paymentConversion === 'Paid').length,
       'not-paid': sortedRecords.filter((t) => t.paymentConversion === 'Not Paid').length,
+      hadir: sortedRecords.filter((t) => t.attendance === 'Hadir').length,
       'tidak-hadir': sortedRecords.filter((t) => t.attendance === 'Tidak Hadir').length,
     };
   }, [sortedRecords]);
@@ -33,6 +34,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ trials }) => {
     { value: 'sudah-trial', label: 'Sudah Trial', count: counts['sudah-trial'] },
     { value: 'paid', label: 'Paid', count: counts.paid },
     { value: 'not-paid', label: 'Not Paid', count: counts['not-paid'] },
+    { value: 'hadir', label: 'Hadir', count: counts.hadir },
     { value: 'tidak-hadir', label: 'Tidak Hadir', count: counts['tidak-hadir'] },
   ];
 
@@ -53,6 +55,8 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ trials }) => {
           return record.paymentConversion === 'Paid';
         case 'not-paid':
           return record.paymentConversion === 'Not Paid';
+        case 'hadir':
+          return record.attendance === 'Hadir';
         case 'tidak-hadir':
           return record.attendance === 'Tidak Hadir';
         case 'all':

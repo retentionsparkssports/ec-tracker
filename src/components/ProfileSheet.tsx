@@ -1,5 +1,6 @@
+
 import React, { useEffect } from 'react';
-import { LogOut, MapPin, Mail, BadgeCheck, X } from 'lucide-react';
+import { LogOut, BadgeCheck, UserRound, X } from 'lucide-react';
 import { EcProfile } from '../types/ec';
 
 interface ProfileSheetProps {
@@ -17,10 +18,13 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({
 }) => {
   useEffect(() => {
     if (!isOpen) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+
     window.addEventListener('keydown', handleKeyDown);
+
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
@@ -38,19 +42,27 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({
         className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-6 shadow-xl border border-slate-200/80 pb-8 sm:pb-6"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4 sm:hidden" aria-hidden="true" />
+        <div
+          className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4 sm:hidden"
+          aria-hidden="true"
+        />
 
         <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#0F2544] text-amber-400 font-bold text-base flex items-center justify-center shrink-0">
-              {profile.avatarInitials}
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#0F2544] text-amber-400 flex items-center justify-center shrink-0">
+              <UserRound className="w-6 h-6" aria-hidden="true" />
             </div>
-            <div>
-              <h2 id="profile-sheet-title" className="text-lg font-bold text-[#0F2544]">
+
+            <div className="min-w-0">
+              <h2
+                id="profile-sheet-title"
+                className="text-lg font-bold text-[#0F2544] truncate"
+              >
                 {profile.name}
               </h2>
-              <p className="text-xs font-medium text-slate-500 font-mono tabular-nums">
-                {profile.code} · Education Consultant
+
+              <p className="text-xs font-medium text-slate-500 mt-0.5 truncate">
+                @{profile.username}
               </p>
             </div>
           </div>
@@ -67,18 +79,19 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({
 
         <div className="mt-5 pt-4 border-t border-slate-100 space-y-3 text-sm">
           <div className="flex items-center gap-3 text-slate-700">
-            <Mail className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-            <span className="truncate">{profile.email}</span>
+            <UserRound
+              className="w-4 h-4 text-slate-400 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="truncate">Username: {profile.username}</span>
           </div>
+
           <div className="flex items-center gap-3 text-slate-700">
-            <MapPin className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-            <span>
-              {profile.primaryCenter} · {profile.region}
-            </span>
-          </div>
-          <div className="flex items-center gap-3 text-slate-700">
-            <BadgeCheck className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-            <span>Sesi Aktif Prototype</span>
+            <BadgeCheck
+              className="w-4 h-4 text-slate-400 shrink-0"
+              aria-hidden="true"
+            />
+            <span>Sesi Aktif</span>
           </div>
         </div>
 

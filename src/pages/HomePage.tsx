@@ -1,5 +1,6 @@
+
 import React from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, UserRound } from 'lucide-react';
 import { DailyCheckInCard } from '../components/DailyCheckInCard';
 import { KpiCard } from '../components/KpiCard';
 import {
@@ -43,13 +44,15 @@ export const HomePage: React.FC<HomePageProps> = ({
           <p className="text-xs font-medium text-slate-500 tabular-nums">
             {formattedDate}
           </p>
+
           <h1 className="text-xl font-bold text-[#0F2544] tracking-tight truncate mt-0.5">
             {greeting}, {profile.name}
           </h1>
+
           <p className="text-xs text-slate-500 mt-0.5 truncate">
-            <span className="font-mono font-semibold text-slate-700">{profile.code}</span>
-            <span className="mx-1.5 text-slate-300" aria-hidden="true">·</span>
-            <span>{profile.primaryCenter}</span>
+            <span className="font-medium text-slate-700">
+              @{profile.username}
+            </span>
           </p>
         </div>
 
@@ -57,9 +60,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           type="button"
           onClick={onOpenProfile}
           aria-label={`Buka profil ${profile.name}`}
-          className="min-h-[44px] min-w-[44px] w-11 h-11 rounded-2xl bg-[#0F2544] text-amber-400 font-bold text-sm flex items-center justify-center shrink-0 shadow-xs hover:bg-[#17345E] active:scale-[0.97] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="min-h-[44px] min-w-[44px] w-11 h-11 rounded-2xl bg-[#0F2544] text-amber-400 flex items-center justify-center shrink-0 shadow-xs hover:bg-[#17345E] active:scale-[0.97] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
         >
-          {profile.avatarInitials}
+          <UserRound className="w-5 h-5" aria-hidden="true" />
         </button>
       </header>
 
@@ -73,6 +76,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           >
             Daily Performance
           </h2>
+
           <span className="text-xs font-medium text-slate-500">
             Target Harian
           </span>
@@ -85,7 +89,9 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         <div className="mt-3 rounded-xl bg-white border border-slate-200/80 px-4 py-3">
           <p className="text-xs text-slate-700 leading-relaxed">
-            <span className="font-semibold text-[#0F2544]">Ringkasan: </span>
+            <span className="font-semibold text-[#0F2544]">
+              Ringkasan:{' '}
+            </span>
             {performance.summaryText}
           </p>
         </div>
@@ -101,13 +107,18 @@ export const HomePage: React.FC<HomePageProps> = ({
             <p className="text-sm font-bold text-[#0F2544]">
               Jadwal Trial & Follow-up
             </p>
+
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
               {urgentTrialsCount > 0
                 ? `${urgentTrialsCount} jadwal H / H-1 / Overdue perlu perhatian`
                 : 'Semua jadwal prioritas sudah terpantau'}
             </p>
           </div>
-          <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
+
+          <ChevronRight
+            className="w-5 h-5 text-slate-400 shrink-0"
+            aria-hidden="true"
+          />
         </button>
       </section>
     </div>

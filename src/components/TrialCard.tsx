@@ -18,6 +18,7 @@ interface TrialCardProps {
   followUpLog: FollowUpLog | null;
   referenceDateStr: string;
   onFollowUpClick: (trialId: string) => void;
+  onUndoFollowUp: (trialId: string) => void;
 }
 
 export const TrialCard: React.FC<TrialCardProps> = ({
@@ -25,6 +26,7 @@ export const TrialCard: React.FC<TrialCardProps> = ({
   followUpLog,
   referenceDateStr,
   onFollowUpClick,
+  onUndoFollowUp,
 }) => {
   const countdown = calculateTrialCountdown(trial.trialDate, referenceDateStr);
   const formattedDate = formatIndonesianShortDate(trial.trialDate);
@@ -131,29 +133,41 @@ export const TrialCard: React.FC<TrialCardProps> = ({
         </div>
 
         {whatsappUrl ? (
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => onFollowUpClick(stableTrialId)}
-            className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544] ${
-              isFollowUpDone
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
-                : 'bg-amber-400 hover:bg-amber-300 text-[#0F2544] shadow-2xs'
-            }`}
-          >
-            {isFollowUpDone ? (
-              <>
-                <Check className="w-4 h-4" aria-hidden="true" />
-                <span>WA Dibuka</span>
-              </>
-            ) : (
-              <>
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                <span>Follow-up WhatsApp</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => onFollowUpClick(stableTrialId)}
+              className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544] ${
+                isFollowUpDone
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                  : 'bg-amber-400 hover:bg-amber-300 text-[#0F2544] shadow-2xs'
+              }`}
+            >
+              {isFollowUpDone ? (
+                <>
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                  <span>WA Dibuka</span>
+                </>
+              ) : (
+                <>
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>Follow-up WhatsApp</span>
+                </>
+              )}
+            </a>
+            {isFollowUpDone && (
+              <button
+                type="button"
+                onClick={() => onUndoFollowUp(stableTrialId)}
+                className="min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544]"
+                aria-label={`Batalkan status follow-up untuk ${trial.childName}`}
+              >
+                Undo
+              </button>
             )}
-          </a>
+          </div>
         ) : (
           <button
             type="button"

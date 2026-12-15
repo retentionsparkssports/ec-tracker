@@ -19,6 +19,7 @@ interface TrialsPageProps {
   followUpLogs: FollowUpLog[];
   ecId: string;
   onFollowUpClick: (trialId: string) => void;
+  onUndoFollowUp: (trialId: string) => void;
 }
 
 export const TrialsPage: React.FC<TrialsPageProps> = ({
@@ -26,6 +27,7 @@ export const TrialsPage: React.FC<TrialsPageProps> = ({
   followUpLogs,
   ecId,
   onFollowUpClick,
+  onUndoFollowUp,
 }) => {
   const [activeFilter, setActiveFilter] = useState<TrialFilterOption>('all');
   const todayStr = getTodayDateString();
@@ -154,6 +156,7 @@ export const TrialsPage: React.FC<TrialsPageProps> = ({
                 followUpLog={followUpMap.get(stableId) ?? null}
                 referenceDateStr={todayStr}
                 onFollowUpClick={onFollowUpClick}
+                onUndoFollowUp={onUndoFollowUp}
               />
             );
           })}

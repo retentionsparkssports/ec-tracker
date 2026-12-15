@@ -2,16 +2,8 @@ export type NavTab = 'home' | 'trials' | 'results' | 'poi';
 
 export interface EcProfile {
   id: string;
-  code: string; // e.g., 'EC001'
+  username: string;
   name: string;
-  email: string;
-  region: string;
-  primaryCenter: string;
-  avatarInitials: string;
-}
-
-export interface EcAccountRecord extends EcProfile {
-  password: string; // Prototype-only; replaced by Supabase Auth in production
 }
 
 export interface DailyCheckIn {
@@ -22,9 +14,10 @@ export interface DailyCheckIn {
 
 export const BOOKING_STATUSES = [
   'Booking Tatap Muka',
-  'Booking Via Schedule',
   'Booking Via Chat',
+  'Booking Via Tele',
   'Rescheduled',
+  'Cancelled',
 ] as const;
 
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
@@ -106,6 +99,7 @@ export type ResultFilterOption =
   | 'sudah-trial'
   | 'paid'
   | 'not-paid'
+  | 'hadir'
   | 'tidak-hadir';
 
 export type KpiTone = 'red' | 'yellow' | 'green';

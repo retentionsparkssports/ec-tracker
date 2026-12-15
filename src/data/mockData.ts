@@ -1,34 +1,11 @@
 import {
   DailyCheckIn,
-  EcAccountRecord,
   FollowUpLog,
   LeadActivityRecord,
   TrialRecord,
 } from '../types/ec';
 import { addDaysToDateString, getTodayDateString } from '../utils/dateUtils';
 
-export const MOCK_EC_ACCOUNTS: EcAccountRecord[] = [
-  {
-    id: 'ec-001',
-    code: 'EC001',
-    name: 'Rina Wijaya',
-    email: 'rina.ec001@ectracker.id',
-    password: 'demo123',
-    region: 'Jakarta Utara & Barat',
-    primaryCenter: 'PIK Avenue',
-    avatarInitials: 'RW',
-  },
-  {
-    id: 'ec-002',
-    code: 'EC002',
-    name: 'Bima Pratama',
-    email: 'bima.ec002@ectracker.id',
-    password: 'demo123',
-    region: 'Jakarta Selatan & BSD',
-    primaryCenter: 'Kemang Village',
-    avatarInitials: 'BP',
-  },
-];
 
 export function buildInitialMockData(referenceDate: Date = new Date()): {
   leadActivities: LeadActivityRecord[];
@@ -46,8 +23,10 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
   const inThreeDays = addDaysToDateString(today, 3);
 
   // Unified Sparks EC Visit Sync mock records (Number, Child, BU, Status, FTS, TimeStamp, _response_key, ecId)
-  // EC001 resolves to 12/15 Daily Leads (80%) and 1/2 Daily Booking (50%)
-  // EC002 resolves to 16/15 Daily Leads (107%) and 2/2 Daily Booking (100%)
+  // Booking statuses: Booking Tatap Muka, Booking Via Chat,
+// Booking Via Tele, Rescheduled, Cancelled.
+// EC001 resolves to 12/15 Daily Leads (80%) and 1/2 Daily Booking (50%)
+// EC002 resolves to 16/15 Daily Leads (107%) and 2/2 Daily Booking (100%)
   const leadActivities: LeadActivityRecord[] = [
     // ==================== EC001 LEAD & BOOKING ACTIVITIES ====================
     // 1. Duplicate Number x Child x BU on the same day -> counts ONCE for Leads
@@ -198,7 +177,7 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
       Number: '0812-9999-0001',
       Child: 'Tari Wulandari',
       BU: 'Kidea Preschool',
-      Status: 'Booking Via Schedule',
+      Status: 'Booking Via Tele',
       FTS: `${yesterday}T16:55:00.000Z`,
       TimeStamp: `${yesterday}T16:55:00.000Z`,
     },
@@ -269,7 +248,7 @@ export function buildInitialMockData(referenceDate: Date = new Date()): {
       Number: '0819-8877-6655',
       Child: 'Bintang Pramudya',
       BU: 'Spark Sports Academy',
-      Status: 'Booking Via Schedule',
+      Status: 'Booking Via Tele',
       FTS: `${today}T09:30:00+07:00`,
       TimeStamp: `${today}T09:30:00+07:00`,
     },
