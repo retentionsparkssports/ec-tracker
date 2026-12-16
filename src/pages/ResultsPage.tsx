@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ClipboardList, Search, X } from 'lucide-react';
 import { FilterBar, FilterItem } from '../components/FilterBar';
 import { ResultCard } from '../components/ResultCard';
+import { getCompletedTrials } from '../services/ecDataService';
 import { ResultFilterOption, TrialRecord } from '../types/ec';
 
 interface ResultsPageProps {
@@ -13,7 +14,9 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ trials }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
   const sortedRecords = useMemo(() => {
-    return [...trials].sort((a, b) => b.trialDate.localeCompare(a.trialDate));
+    return getCompletedTrials(trials).sort((a, b) =>
+      b.trialDate.localeCompare(a.trialDate)
+    );
   }, [trials]);
 
   const counts = useMemo(() => {

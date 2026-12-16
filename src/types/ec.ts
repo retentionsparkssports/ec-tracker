@@ -1,4 +1,4 @@
-export type NavTab = 'home' | 'trials' | 'results' | 'poi';
+export type NavTab = 'home' | 'tasks' | 'results' | 'poi';
 
 export interface EcProfile {
   id: string;
@@ -39,7 +39,7 @@ export interface LeadActivityRecord {
 }
 
 export type TrialScheduleStatus = 'Belum Trial' | 'Sudah Trial';
-export type AttendanceStatus = 'Hadir' | 'Tidak Hadir' | null;
+export type AttendanceStatus = 'Hadir' | 'Tidak Hadir' | 'Belum Hadir' | null;
 export type PaymentConversionStatus = 'Paid' | 'Not Paid' | null;
 
 export interface TrialRecord {
@@ -73,25 +73,41 @@ export interface FollowUpLog {
   clickedDate?: string; // YYYY-MM-DD (Asia/Jakarta)
 }
 
-export type CountdownTone = 'green' | 'yellow' | 'red';
+/** Tombol yang kliknya disimpan di MySQL (ENUM ec_task_clicks.task_type). */
+export type TaskClickType =
+  | 'book_confirm'
+  | 'h3_reminder'
+  | 'h1_reminder'
+  | 'fu_after_trial';
 
-export interface TrialCountdownInfo {
-  daysDiff: number;
-  label: string; // e.g., 'H-3', 'H-1', 'H', 'H+1'
-  tone: CountdownTone;
-  statusHint: string;
-  isOverdue: boolean;
-  isToday: boolean;
-  isHMinusOne: boolean;
+/** WA Confirm tidak disimpan: statusnya hanya dari sheet. */
+export type TaskType = 'wa_confirm' | TaskClickType;
+
+export interface TaskClick {
+  taskType: TaskClickType;
+  classDate: string; // ClassDate saat diklik, YYYY-MM-DD
+  clickedDate: string; // YYYY-MM-DD (Asia/Jakarta)
 }
 
-export type TrialFilterOption =
-  | 'all'
-  | 'h-1'
-  | 'today'
-  | 'overdue'
-  | 'followup-pending'
-  | 'followup-done';
+/** Satu booking dari GET /api/tasks. */
+export interface TaskTrial {
+  id: string; // _response_key
+  ecId: string;
+  childName: string; // kosong jika tidak ada di sheet
+  parentName: string;
+  parentWhatsapp: string;
+  businessUnit: string;
+  centerName: string;
+  trialDate: string; // YYYY-MM-DD
+  trialTime: string | null; // HH:mm
+  attendance: AttendanceStatus;
+  waConfirm: string | null;
+  nbd: string | null;
+  timeStamp: string | null;
+  bookingDate: string | null; // NBD, atau TimeStamp jika NBD kosong
+  isCancelled: boolean;
+  clicks: TaskClick[];
+}
 
 export type ResultFilterOption =
   | 'all'

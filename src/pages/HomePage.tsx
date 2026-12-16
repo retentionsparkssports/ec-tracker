@@ -9,6 +9,7 @@ import {
   EcProfile,
   NavTab,
 } from '../types/ec';
+import { TaskSummary, formatTaskSummary } from '../utils/taskStatus';
 import {
   formatIndonesianFullDate,
   getGreetingByHour,
@@ -18,7 +19,7 @@ interface HomePageProps {
   profile: EcProfile;
   checkIn: DailyCheckIn | null;
   performance: DailyPerformanceSummary;
-  urgentTrialsCount: number;
+  taskSummary: TaskSummary | null; // null: belum dimuat atau gagal dimuat
   onCheckIn: () => void;
   onOpenProfile: () => void;
   onNavigateTab: (tab: NavTab) => void;
@@ -28,7 +29,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   profile,
   checkIn,
   performance,
-  urgentTrialsCount,
+  taskSummary,
   onCheckIn,
   onOpenProfile,
   onNavigateTab,
@@ -97,21 +98,23 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      <section aria-label="Pintasan Jadwal Trial">
+      <section aria-label="Pintasan Tugas">
         <button
           type="button"
-          onClick={() => onNavigateTab('trials')}
+          onClick={() => onNavigateTab('tasks')}
           className="w-full min-h-[56px] rounded-2xl bg-white border border-slate-200/80 px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:border-slate-300 active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2544]"
         >
           <div className="min-w-0">
             <p className="text-sm font-bold text-[#0F2544]">
-              Jadwal Trial & Follow-up
+              Tugas Hari Ini
             </p>
 
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              {urgentTrialsCount > 0
-                ? `${urgentTrialsCount} jadwal H / H-1 / Overdue perlu perhatian`
-                : 'Semua jadwal prioritas sudah terpantau'}
+              {!taskSummary
+                ? 'Buka untuk melihat daftar tugas'
+                : taskSummary.taskCount > 0
+                  ? formatTaskSummary(taskSummary)
+                  : 'Semua tugas hari ini sudah selesai'}
             </p>
           </div>
 

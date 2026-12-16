@@ -7,7 +7,7 @@ import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { PoiPage } from './pages/PoiPage';
 import { ResultsPage } from './pages/ResultsPage';
-import { TrialsPage } from './pages/TrialsPage';
+import { TasksPage } from './pages/TasksPage';
 import { getActiveSession, signOutSession } from './services/authService';
 import {
   getCheckInRecord,
@@ -16,28 +16,24 @@ import {
 import {
   clearLegacyFollowUpsForEc,
   getFollowUpHistory,
-  removeFollowUpRecord,
-  resolveTrialStableId,
 } from './services/followUpStorageService';
-import {
-  getFollowUps,
-  migrateLocalFollowUps,
-  saveFollowUp,
-  undoFollowUp as undoFollowUpApi,
-} from './services/followUpApiService';
+import { migrateLocalFollowUps } from './services/followUpApiService';
+import { getCompletedTrials } from './services/ecDataService';
 import {
   DailyCheckIn,
   DailyPerformanceSummary,
   EcProfile,
-  FollowUpLog,
   NavTab,
+  TaskClickType,
+  TaskTrial,
   TrialRecord,
 } from './types/ec';
 
 import { getDailyPerformance } from './services/performanceApiService';
+import { getTasks, saveTaskClick, undoTaskClick } from './services/tasksApiService';
 import { getEcTrials } from './services/trialsApiService';
-import { calculateTrialCountdown, getTodayDateString } from './utils/dateUtils';
-import { validateIndonesianWhatsappNumber } from './utils/whatsappUtils';
+import { getTodayDateString } from './utils/dateUtils';
+import { buildTaskCards, summarizeTasks } from './utils/taskStatus';
 
 
 
@@ -60,22 +56,22 @@ export default function App() {
   const [trialsError, setTrialsError] = useState<string | null>(null);
   const [trialsRetry, setTrialsRetry] = useState(0);
   const [todayCheckIn, setTodayCheckIn] = useState<DailyCheckIn | null>(null);
-  const [followUpLogs, setFollowUpLogs] = useState<FollowUpLog[]>([]);
+  const [tasks, setTasks] = useState<TaskTrial[] | null>(null);
+  const [tasksError, setTasksError] = useState<string | null>(null);
+  const [tasksRetry, setTasksRetry] = useState(0);
 
-    // Sync Check-in and Follow-up from MySQL whenever the logged-in EC
+    // Sync Check-in from MySQL whenever the logged-in EC
     // or Asia/Jakarta calendar date changes. Legacy localStorage records are
     // migrated once before local browser storage is cleared for this EC.
     useEffect(() => {
       if (!activeProfile) {
         setTodayCheckIn(null);
-        setFollowUpLogs([]);
         return;
       }
 
       let isActive = true;
 
       setTodayCheckIn(null);
-      setFollowUpLogs([]);
 
       const loadCheckIn = async () => {
         try {
@@ -86,26 +82,21 @@ export default function App() {
         }
       };
 
-      const loadFollowUps = async () => {
+      const migrateLegacyFollowUps = async () => {
         const legacyRecords = getFollowUpHistory(activeProfile.id);
+        if (legacyRecords.length === 0) return;
 
         try {
-          if (legacyRecords.length > 0) {
-            await migrateLocalFollowUps(legacyRecords);
-            clearLegacyFollowUpsForEc(activeProfile.id);
-          }
-
-          const records = await getFollowUps();
-          if (isActive) setFollowUpLogs(records);
+          await migrateLocalFollowUps(legacyRecords);
+          clearLegacyFollowUpsForEc(activeProfile.id);
         } catch (error) {
-          console.error('Failed to sync Follow-up with MySQL:', error);
-          // Keep legacy records visible if migration/API is temporarily unavailable.
-          if (isActive) setFollowUpLogs(legacyRecords);
+          // Records stay in localStorage and are retried on the next load.
+          console.error('Failed to migrate legacy Follow-up records:', error);
         }
       };
 
       loadCheckIn();
-      loadFollowUps();
+      migrateLegacyFollowUps();
 
       return () => {
         isActive = false;
@@ -175,15 +166,10 @@ useEffect(() => {
     };
   }, []);
 
-  // Trial dan Results sekarang seluruhnya berasal dari MySQL melalui backend.
+  // Results seluruhnya berasal dari MySQL melalui backend.
   // Endpoint sudah membatasi data berdasarkan EC pada JWT.
-  const upcomingTrials = useMemo(
-    () => trialRecords.filter((trial) => trial.isUpcomingQueue),
-    [trialRecords]
-  );
-
   const ecTrials = useMemo(
-    () => trialRecords.filter((trial) => trial.attendance !== null),
+    () => getCompletedTrials(trialRecords),
     [trialRecords]
   );
 
@@ -219,32 +205,38 @@ useEffect(() => {
     };
   }, [activeProfile, trialsRetry]);
 
-  const { pendingFollowUpCount, urgentTrialsCount } = useMemo(() => {
-    if (!activeProfile) {
-      return { pendingFollowUpCount: 0, urgentTrialsCount: 0 };
-    }
+  // Tugas dimuat ulang saat tanggal WIB berganti (todayStr).
+  useEffect(() => {
+    setTasks(null);
+    setTasksError(null);
+    if (!activeProfile) return;
 
-    const clickedSet = new Set(
-      followUpLogs
-        .filter((log) => log.ecId === activeProfile.id)
-        .map((log) => log.trialId)
-    );
+    let isActive = true;
+    getTasks()
+      .then((records) => {
+        if (isActive) setTasks(records);
+      })
+      .catch((error) => {
+        if (isActive) {
+          setTasksError(
+            error instanceof Error ? error.message : 'Gagal mengambil data tugas.'
+          );
+        }
+      });
 
-    let pending = 0;
-    let urgent = 0;
+    return () => {
+      isActive = false;
+    };
+  }, [activeProfile, todayStr, tasksRetry]);
 
-    for (const trial of upcomingTrials) {
-      if (!clickedSet.has(resolveTrialStableId(trial))) {
-        pending += 1;
-      }
-      const countdown = calculateTrialCountdown(trial.trialDate, todayStr);
-      if (countdown.isToday || countdown.isHMinusOne || countdown.isOverdue) {
-        urgent += 1;
-      }
-    }
-
-    return { pendingFollowUpCount: pending, urgentTrialsCount: urgent };
-  }, [upcomingTrials, followUpLogs, activeProfile, todayStr]);
+  const taskCards = useMemo(
+    () => (tasks ? buildTaskCards(tasks, todayStr) : null),
+    [tasks, todayStr]
+  );
+  const taskSummary = useMemo(
+    () => (taskCards ? summarizeTasks(taskCards) : null),
+    [taskCards]
+  );
 
   const handleLoginSuccess = (profile: EcProfile) => {
     const currentJakartaDate = getTodayDateString();
@@ -252,7 +244,6 @@ useEffect(() => {
     setTodayStr(currentJakartaDate);
     setActiveProfile(profile);
     setTodayCheckIn(null);
-    setFollowUpLogs([]);
     setActiveTab('home');
     setIsProfileOpen(false);
   };
@@ -263,7 +254,6 @@ useEffect(() => {
     setActiveProfile(null);
     setTodayCheckIn(null);
     setTrialRecords([]);
-    setFollowUpLogs([]);
     setActiveTab('home');
   };
 
@@ -284,54 +274,45 @@ useEffect(() => {
     }
   };
 
-  const handleFollowUpClick = async (trialId: string) => {
-    if (!activeProfile) return;
-
-    const targetTrial = upcomingTrials.find(
-      (trial) => resolveTrialStableId(trial) === trialId
+  const updateTaskClicks = (
+    trialId: string,
+    update: (clicks: TaskTrial['clicks']) => TaskTrial['clicks']
+  ) => {
+    setTasks(
+      (current) =>
+        current?.map((trial) =>
+          trial.id === trialId ? { ...trial, clicks: update(trial.clicks) } : trial
+        ) ?? null
     );
-    if (!targetTrial || !validateIndonesianWhatsappNumber(targetTrial.parentWhatsapp)) {
-      return;
-    }
+  };
 
+  const handleTaskClick = async (trialId: string, taskType: TaskClickType) => {
     try {
-      const saved = await saveFollowUp(trialId);
-      setFollowUpLogs((current) => [
+      const saved = await saveTaskClick(trialId, taskType);
+      updateTaskClicks(trialId, (clicks) => [
+        ...clicks.filter((click) => click.taskType !== taskType),
         saved,
-        ...current.filter((log) => log.trialId !== trialId),
       ]);
-      // Clear a matching legacy entry if a previous migration was interrupted.
-      removeFollowUpRecord(activeProfile.id, trialId);
     } catch (error) {
-      console.error('Follow-up save failed:', error);
+      console.error('Task click save failed:', error);
       window.alert(
-        error instanceof Error
-          ? error.message
-          : 'Status Follow-up gagal disimpan ke server.'
+        error instanceof Error ? error.message : 'Status tugas gagal disimpan ke server.'
       );
     }
   };
 
-  const handleUndoFollowUp = async (trialId: string) => {
-    if (!activeProfile) return;
-
-    const confirmed = window.confirm(
-      'Batalkan status WA Dibuka? Status follow-up akan kembali menjadi Pending.'
-    );
-    if (!confirmed) return;
+  const handleUndoTaskClick = async (trialId: string, taskType: TaskClickType) => {
+    if (!window.confirm('Batalkan tugas ini? Catatan klik akan dihapus.')) return;
 
     try {
-      await undoFollowUpApi(trialId);
-      removeFollowUpRecord(activeProfile.id, trialId);
-      setFollowUpLogs((current) =>
-        current.filter((log) => log.trialId !== trialId)
+      await undoTaskClick(trialId, taskType);
+      updateTaskClicks(trialId, (clicks) =>
+        clicks.filter((click) => click.taskType !== taskType)
       );
     } catch (error) {
-      console.error('Follow-up undo failed:', error);
+      console.error('Task click undo failed:', error);
       window.alert(
-        error instanceof Error
-          ? error.message
-          : 'Status Follow-up gagal dibatalkan.'
+        error instanceof Error ? error.message : 'Status tugas gagal dibatalkan.'
       );
     }
   };
@@ -407,21 +388,21 @@ if (isPerformanceLoading || !dailyPerformance) {
             profile={activeProfile}
             checkIn={todayCheckIn}
             performance={dailyPerformance}
-            urgentTrialsCount={urgentTrialsCount}
+            taskSummary={taskSummary}
             onCheckIn={handleDailyCheckIn}
             onOpenProfile={() => setIsProfileOpen(true)}
             onNavigateTab={setActiveTab}
           />
         )}
 
-        {(activeTab === 'trials' || activeTab === 'results') && isTrialsLoading && (
+        {activeTab === 'results' && isTrialsLoading && (
           <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center">
             <p className="text-sm font-semibold text-[#0F2544]">Memuat data trial...</p>
             <p className="text-xs text-slate-500 mt-1">Mengambil data terbaru dari MySQL.</p>
           </div>
         )}
 
-        {(activeTab === 'trials' || activeTab === 'results') && !isTrialsLoading && trialsError && (
+        {activeTab === 'results' && !isTrialsLoading && trialsError && (
           <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center">
             <p className="text-sm font-bold text-red-600">Gagal Memuat Data Trial</p>
             <p className="text-xs text-slate-500 mt-2">{trialsError}</p>
@@ -435,13 +416,33 @@ if (isPerformanceLoading || !dailyPerformance) {
           </div>
         )}
 
-        {activeTab === 'trials' && !isTrialsLoading && !trialsError && (
-          <TrialsPage
-            trials={upcomingTrials}
-            followUpLogs={followUpLogs}
-            ecId={activeProfile.id}
-            onFollowUpClick={handleFollowUpClick}
-            onUndoFollowUp={handleUndoFollowUp}
+        {activeTab === 'tasks' && !taskCards && !tasksError && (
+          <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center">
+            <p className="text-sm font-semibold text-[#0F2544]">Memuat tugas...</p>
+          </div>
+        )}
+
+        {activeTab === 'tasks' && tasksError && (
+          <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center">
+            <p className="text-sm font-bold text-red-600">Gagal Memuat Tugas</p>
+            <p className="text-xs text-slate-500 mt-2">{tasksError}</p>
+            <button
+              type="button"
+              onClick={() => setTasksRetry((value) => value + 1)}
+              className="mt-4 px-5 py-2.5 rounded-xl bg-[#0F2544] text-white text-sm font-semibold"
+            >
+              Coba Lagi
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'tasks' && taskCards && taskSummary && (
+          <TasksPage
+            cards={taskCards}
+            summary={taskSummary}
+            todayStr={todayStr}
+            onTaskClick={handleTaskClick}
+            onUndoTaskClick={handleUndoTaskClick}
           />
         )}
 
@@ -455,7 +456,7 @@ if (isPerformanceLoading || !dailyPerformance) {
       <BottomNav
         activeTab={activeTab}
         onChangeTab={setActiveTab}
-        pendingTrialsCount={pendingFollowUpCount}
+        pendingTasksCount={taskSummary?.taskCount}
       />
 
       <ProfileSheet

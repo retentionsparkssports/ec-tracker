@@ -1,11 +1,11 @@
 import React from 'react';
-import { Home, CalendarClock, ClipboardCheck, MapPin } from 'lucide-react';
+import { Home, ListTodo, ClipboardCheck, MapPin } from 'lucide-react';
 import { NavTab } from '../types/ec';
 
 interface BottomNavProps {
   activeTab: NavTab;
   onChangeTab: (tab: NavTab) => void;
-  pendingTrialsCount?: number;
+  pendingTasksCount?: number;
 }
 
 interface NavItemConfig {
@@ -16,7 +16,7 @@ interface NavItemConfig {
 
 const NAV_ITEMS: NavItemConfig[] = [
   { id: 'home', label: 'Home', Icon: Home },
-  { id: 'trials', label: 'Trials', Icon: CalendarClock },
+  { id: 'tasks', label: 'Tugas', Icon: ListTodo },
   { id: 'results', label: 'Results', Icon: ClipboardCheck },
   { id: 'poi', label: 'POI', Icon: MapPin },
 ];
@@ -24,7 +24,7 @@ const NAV_ITEMS: NavItemConfig[] = [
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
-  pendingTrialsCount = 0,
+  pendingTasksCount = 0,
 }) => {
   return (
     <nav
@@ -60,12 +60,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               >
                 {label}
               </span>
-              {id === 'trials' && pendingTrialsCount > 0 && (
+              {id === 'tasks' && pendingTasksCount > 0 && (
                 <span
-                  aria-label={`${pendingTrialsCount} follow-up pending`}
+                  aria-label={`${pendingTasksCount} tugas belum selesai`}
                   className="absolute top-1.5 right-1/4 translate-x-2 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#0F2544] text-[10px] font-bold tabular-nums flex items-center justify-center"
                 >
-                  {pendingTrialsCount}
+                  {pendingTasksCount}
                 </span>
               )}
             </button>

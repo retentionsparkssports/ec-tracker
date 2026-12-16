@@ -1,0 +1,298 @@
+import { Router, Request, Response } from "express";
+import { ResultSetHeader, RowDataPacket } from "mysql2";
+import { z } from "zod";
+import { db } from "../config/database";
+import { authenticateToken } from "../middleware/authenticateToken";
+import {
+  getTodayJakartaDate,
+  normalizeAttendance,
+} from "../utils/trialAttendance";
+import { resolveBookingDate } from "../utils/bookingDate";
+
+const router = Router();
+
+// Harus sama dengan ENUM task_type di migrasi 010.
+// WA Confirm tidak termasuk: statusnya hanya dari sheet.
+const taskTypeSchema = z.enum([
+  "book_confirm",
+  "h3_reminder",
+  "h1_reminder",
+  "fu_after_trial",
+]);
+const trialIdSchema = z.string().trim().min(1).max(255);
+
+type TaskType = z.infer<typeof taskTypeSchema>;
+
+interface EcAccountRow extends RowDataPacket {
+  ec_name: string;
+}
+
+interface TaskTrialRow extends RowDataPacket {
+  _response_key: string;
+  Parent: string | null;
+  Number: string | null;
+  Child: string | null;
+  BU: string | null;
+  Location: string | null;
+  Center: string | null;
+  ClassDateFormatted: string;
+  ClassTimeFormatted: string | null;
+  TimeStampDate: string | null;
+  NbdDate: string | null;
+  WAConfirm: string | null;
+  is_show_up: string | null;
+  isCancelled: number;
+}
+
+interface TaskClickRow extends RowDataPacket {
+  trial_response_key: string;
+  task_type: TaskType;
+  class_date: string;
+  clicked_date: string;
+}
+
+interface OwnedTrialRow extends RowDataPacket {
+  _response_key: string;
+  ClassDateFormatted: string;
+  isCancelled: number;
+}
+
+// Definisi Cancelled sama dengan yang dikecualikan oleh GET /api/trials.
+const IS_CANCELLED_SELECT = `(
+  COALESCE(CAST(\`is_cancelled\` AS UNSIGNED), 0) = 1
+  OR COALESCE(TRIM(\`Status\`), '') = 'Cancelled'
+) AS isCancelled`;
+
+const CLICK_SELECT = `SELECT
+    trial_response_key,
+    task_type,
+    DATE_FORMAT(class_date, '%Y-%m-%d') AS class_date,
+    DATE_FORMAT(clicked_date, '%Y-%m-%d') AS clicked_date
+  FROM ec_task_clicks`;
+
+function cleanText(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
+function toTaskClick(row: TaskClickRow) {
+  return {
+    taskType: row.task_type,
+    classDate: row.class_date,
+    clickedDate: row.clicked_date,
+  };
+}
+
+/** Mengembalikan ID dan nama EC dari JWT, atau mengirim 401/403 dan null. */
+async function requireActiveAccount(
+  req: Request,
+  res: Response
+): Promise<{ id: string; ecName: string } | null> {
+  const id = req.ecAccountId;
+  if (!id) {
+    res.status(401).json({ success: false, message: "Identitas akun EC tidak ditemukan." });
+    return null;
+  }
+
+  const [rows] = await db.execute<EcAccountRow[]>(
+    `SELECT ec_name FROM ec_accounts WHERE id = ? AND status = 'active' LIMIT 1`,
+    [id]
+  );
+  if (!rows[0]) {
+    res.status(403).json({ success: false, message: "Akun EC tidak aktif atau tidak ditemukan." });
+    return null;
+  }
+
+  return { id, ecName: rows[0].ec_name };
+}
+
+/** Mengembalikan trial milik EC yang boleh diubah kliknya, atau mengirim 404/409 dan null. */
+async function requireClickableTrial(
+  trialId: string,
+  ecName: string,
+  res: Response
+): Promise<OwnedTrialRow | null> {
+  const [rows] = await db.execute<OwnedTrialRow[]>(
+    `SELECT
+       \`_response_key\`,
+       DATE_FORMAT(\`ClassDate\`, '%Y-%m-%d') AS ClassDateFormatted,
+       ${IS_CANCELLED_SELECT}
+     FROM ec_visits
+     WHERE \`_response_key\` = ?
+       AND \`EC\` = ?
+       AND is_active = 1
+       AND \`ClassDate\` IS NOT NULL
+     LIMIT 1`,
+    [trialId, ecName]
+  );
+
+  const trial = rows[0];
+  if (!trial) {
+    res.status(404).json({ success: false, message: "Trial tidak ditemukan untuk akun EC ini." });
+    return null;
+  }
+  if (Number(trial.isCancelled) === 1) {
+    res.status(409).json({ success: false, message: "Trial sudah dibatalkan." });
+    return null;
+  }
+
+  return trial;
+}
+
+// GET /api/tasks
+// Booking milik EC pada JWT, ClassDate mulai 2 bulan lalu, termasuk Cancelled.
+// Status tombol dihitung di klien dari data ini dan tanggal WIB saat itu.
+router.get("/", authenticateToken, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const account = await requireActiveAccount(req, res);
+    if (!account) return;
+
+    const today = getTodayJakartaDate();
+
+    const [trialRows] = await db.execute<TaskTrialRow[]>(
+      `SELECT
+         \`_response_key\`, \`Parent\`, \`Number\`, \`Child\`, \`BU\`,
+         \`Location\`, \`Center\`, \`WAConfirm\`, \`is_show_up\`,
+         DATE_FORMAT(\`ClassDate\`, '%Y-%m-%d') AS ClassDateFormatted,
+         TIME_FORMAT(\`ClassTime\`, '%H:%i') AS ClassTimeFormatted,
+         DATE_FORMAT(\`TimeStamp\`, '%Y-%m-%d') AS TimeStampDate,
+         DATE_FORMAT(\`NBD\`, '%Y-%m-%d') AS NbdDate,
+         ${IS_CANCELLED_SELECT}
+       FROM ec_visits
+       WHERE is_active = 1
+         AND \`EC\` = ?
+         AND \`ClassDate\` >= DATE_SUB(CAST(? AS DATE), INTERVAL 2 MONTH)
+       ORDER BY \`ClassDate\`, \`ClassTime\`, \`_response_key\``,
+      [account.ecName, today]
+    );
+
+    const [clickRows] = await db.execute<TaskClickRow[]>(
+      `${CLICK_SELECT} WHERE ec_account_id = ?`,
+      [account.id]
+    );
+
+    const clicksByTrial = new Map<string, ReturnType<typeof toTaskClick>[]>();
+    for (const row of clickRows) {
+      const clicks = clicksByTrial.get(row.trial_response_key) ?? [];
+      clicks.push(toTaskClick(row));
+      clicksByTrial.set(row.trial_response_key, clicks);
+    }
+
+    const data = trialRows.map((row) => {
+      const trialDate = row.ClassDateFormatted;
+      const nbd = cleanText(row.NbdDate) || null;
+      const timeStamp = cleanText(row.TimeStampDate) || null;
+
+      return {
+        id: row._response_key,
+        ecId: account.id,
+        childName: cleanText(row.Child),
+        parentName: cleanText(row.Parent) || "-",
+        parentWhatsapp: cleanText(row.Number),
+        businessUnit: cleanText(row.BU) || "-",
+        centerName: cleanText(row.Center) || cleanText(row.Location) || "-",
+        trialDate,
+        trialTime: cleanText(row.ClassTimeFormatted) || null,
+        attendance: normalizeAttendance(row.is_show_up, trialDate, today),
+        waConfirm: cleanText(row.WAConfirm) || null,
+        nbd,
+        timeStamp,
+        bookingDate: resolveBookingDate(nbd, timeStamp),
+        isCancelled: Number(row.isCancelled) === 1,
+        clicks: clicksByTrial.get(row._response_key) ?? [],
+      };
+    });
+
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error("Failed to fetch EC tasks:", error);
+    res.status(500).json({ success: false, message: "Gagal mengambil data tugas." });
+  }
+});
+
+// POST /api/tasks/clicks
+// class_date dan clicked_date selalu diisi server. Klik ulang pada jadwal yang sama
+// mempertahankan tanggal klik pertama; jika ClassDate berubah, catatan lama ditimpa.
+router.post("/clicks", authenticateToken, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const parsed = z
+      .object({ trialId: trialIdSchema, taskType: taskTypeSchema })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, message: "Trial atau jenis tugas tidak valid." });
+      return;
+    }
+
+    const account = await requireActiveAccount(req, res);
+    if (!account) return;
+
+    const trial = await requireClickableTrial(parsed.data.trialId, account.ecName, res);
+    if (!trial) return;
+
+    const { taskType } = parsed.data;
+    const trialId = trial._response_key;
+
+    // clicked_date harus di-assign sebelum class_date: MySQL mengevaluasi berurutan.
+    await db.execute<ResultSetHeader>(
+      `INSERT INTO ec_task_clicks (
+         ec_account_id, trial_response_key, task_type, class_date, clicked_date
+       )
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         clicked_date = IF(class_date = VALUES(class_date), clicked_date, VALUES(clicked_date)),
+         class_date = VALUES(class_date)`,
+      [account.id, trialId, taskType, trial.ClassDateFormatted, getTodayJakartaDate()]
+    );
+
+    const [rows] = await db.execute<TaskClickRow[]>(
+      `${CLICK_SELECT}
+       WHERE ec_account_id = ? AND trial_response_key = ? AND task_type = ?
+       LIMIT 1`,
+      [account.id, trialId, taskType]
+    );
+    if (!rows[0]) {
+      res.status(500).json({ success: false, message: "Status tugas gagal disimpan." });
+      return;
+    }
+
+    res.json({ success: true, data: { trialId, ...toTaskClick(rows[0]) } });
+  } catch (error) {
+    console.error("Failed to save EC task click:", error);
+    res.status(500).json({ success: false, message: "Gagal menyimpan status tugas." });
+  }
+});
+
+// DELETE /api/tasks/clicks/:trialId/:taskType
+// Undo. trialId berisi "sha256:..." sehingga harus di-encode oleh klien.
+router.delete(
+  "/clicks/:trialId/:taskType",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const trialId = trialIdSchema.safeParse(req.params.trialId);
+      const taskType = taskTypeSchema.safeParse(req.params.taskType);
+      if (!trialId.success || !taskType.success) {
+        res.status(400).json({ success: false, message: "Trial atau jenis tugas tidak valid." });
+        return;
+      }
+
+      const account = await requireActiveAccount(req, res);
+      if (!account) return;
+
+      const trial = await requireClickableTrial(trialId.data, account.ecName, res);
+      if (!trial) return;
+
+      const [result] = await db.execute<ResultSetHeader>(
+        `DELETE FROM ec_task_clicks
+         WHERE ec_account_id = ? AND trial_response_key = ? AND task_type = ?`,
+        [account.id, trial._response_key, taskType.data]
+      );
+
+      res.json({ success: true, data: { deleted: result.affectedRows > 0 } });
+    } catch (error) {
+      console.error("Failed to undo EC task click:", error);
+      res.status(500).json({ success: false, message: "Gagal membatalkan status tugas." });
+    }
+  }
+);
+
+export default router;

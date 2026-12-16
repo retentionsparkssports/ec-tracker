@@ -1,5 +1,3 @@
-import { TrialCountdownInfo } from '../types/ec';
-
 export const JAKARTA_TIMEZONE = 'Asia/Jakarta';
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -167,59 +165,9 @@ export function getGreetingByHour(now: Date = new Date()): string {
   return 'Selamat Malam';
 }
 
-export function calculateTrialCountdown(
-  trialDateStr: string,
-  referenceDateStr: string = getTodayDateString()
-): TrialCountdownInfo {
-  const trialMs = toUtcMidnightTimestamp(trialDateStr);
-  const refMs = toUtcMidnightTimestamp(referenceDateStr);
-
-  const daysDiff = Math.round((trialMs - refMs) / MS_PER_DAY);
-
-  if (daysDiff >= 2) {
-    return {
-      daysDiff,
-      label: `H-${daysDiff}`,
-      tone: 'green',
-      statusHint: 'Jadwal mendatang',
-      isOverdue: false,
-      isToday: false,
-      isHMinusOne: false,
-    };
-  }
-
-  if (daysDiff === 1) {
-    return {
-      daysDiff,
-      label: 'H-1',
-      tone: 'yellow',
-      statusHint: 'Wajib follow-up',
-      isOverdue: false,
-      isToday: false,
-      isHMinusOne: true,
-    };
-  }
-
-  if (daysDiff === 0) {
-    return {
-      daysDiff,
-      label: 'H',
-      tone: 'red',
-      statusHint: 'Trial hari ini',
-      isOverdue: false,
-      isToday: true,
-      isHMinusOne: false,
-    };
-  }
-
-  const overdueDays = Math.abs(daysDiff);
-  return {
-    daysDiff,
-    label: `H+${overdueDays}`,
-    tone: 'red',
-    statusHint: 'Terlewat · Tindak lanjut',
-    isOverdue: true,
-    isToday: false,
-    isHMinusOne: false,
-  };
+/** Selisih hari kalender `to - from` untuk tanggal YYYY-MM-DD. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round(
+    (toUtcMidnightTimestamp(to) - toUtcMidnightTimestamp(from)) / MS_PER_DAY
+  );
 }

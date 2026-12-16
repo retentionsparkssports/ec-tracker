@@ -9,6 +9,7 @@ import checkInsRouter from "./routes/checkIns";
 import ecVisitsRouter from "./routes/ecVisits";
 import trialsRouter from "./routes/trials";
 import followUpsRouter from "./routes/followUps";
+import tasksRouter from "./routes/tasks";
 
 dotenv.config();
 
@@ -33,6 +34,7 @@ app.use("/api/sync/sheets", syncRouter);
 app.use("/api/ec-visits", ecVisitsRouter);
 app.use("/api/trials", trialsRouter);
 app.use("/api/follow-ups", followUpsRouter);
+app.use("/api/tasks", tasksRouter);
 
 app.get("/api/health", (_req, res) => {
   res.json({

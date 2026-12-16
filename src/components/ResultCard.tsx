@@ -14,6 +14,8 @@ export const ResultCard: React.FC<ResultCardProps> = ({ record }) => {
       ? 'green'
       : record.attendance === 'Tidak Hadir'
         ? 'red'
+        : record.attendance === 'Belum Hadir'
+          ? 'yellow'
         : 'neutral';
 
   const attendanceIcon =

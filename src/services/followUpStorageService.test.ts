@@ -4,8 +4,6 @@ import { TrialRecord } from '../types/ec';
 import { formatTimeWib } from '../utils/dateUtils';
 import { normalizePhoneNumber } from '../utils/leadIdentityUtils';
 import {
-  buildWhatsappFollowUpUrl,
-  formatParentSalutation,
   getValidIndonesianWhatsappNumber,
   normalizeIndonesianWhatsappNumber,
   validateIndonesianWhatsappNumber,
@@ -253,82 +251,6 @@ describe('Indonesian WhatsApp validation & URL builder', () => {
 
     // Ensure KPI normalizePhoneNumber remains untouched for KPI deduplication compatibility
     expect(normalizePhoneNumber('021-555-1234')).toBe('62215551234');
-  });
-
-  it('builds valid wa.me URL without double salutation and returns null for invalid phone', () => {
-    const urlBapak = buildWhatsappFollowUpUrl({
-      phone: '+62 813-9901-4452',
-      parentName: 'Bapak Hendra Wijaya',
-      childName: 'Alesha Putri',
-      centerName: 'Puri Indah',
-      trialDateFormatted: '2 Des 2026',
-      trialTime: '16:00 WIB',
-    });
-    expect(urlBapak).not.toBeNull();
-    expect(urlBapak!.startsWith('https://wa.me/6281399014452?text=')).toBe(true);
-    expect(decodeURIComponent(urlBapak!)).toContain(
-      'Halo Bapak Hendra Wijaya, saya dari tim Education Consultant.'
-    );
-
-    const urlIbu = buildWhatsappFollowUpUrl({
-      phone: '0812-8834-1120',
-      parentName: 'ibu Dewi Kartika',
-      childName: 'Kenzo Pratama',
-      centerName: 'PIK Avenue',
-      trialDateFormatted: '1 Des 2026',
-      trialTime: '15:30 WIB',
-    });
-    expect(urlIbu).not.toBeNull();
-    expect(decodeURIComponent(urlIbu!)).toContain(
-      'Halo ibu Dewi Kartika, saya dari tim Education Consultant.'
-    );
-
-    const urlNoPrefix = buildWhatsappFollowUpUrl({
-      phone: '812-8834-1120',
-      parentName: '  Hendra   Wijaya  ',
-      childName: 'Alesha Putri',
-      centerName: 'Puri Indah',
-      trialDateFormatted: '2 Des 2026',
-      trialTime: '16:00 WIB',
-    });
-    expect(urlNoPrefix).not.toBeNull();
-    expect(decodeURIComponent(urlNoPrefix!)).toContain(
-      'Halo Bapak/Ibu Hendra Wijaya, saya dari tim Education Consultant.'
-    );
-
-    expect(formatParentSalutation('Ibu Evelyn Tan')).toBe('Ibu Evelyn Tan');
-    expect(formatParentSalutation('Rudi Setiawan')).toBe('Bapak/Ibu Rudi Setiawan');
-
-    // Invalid numbers must NOT produce a wa.me link
-    const invalidUrlLandline = buildWhatsappFollowUpUrl({
-      phone: '021-555-1234',
-      parentName: 'Bapak Hendra Wijaya',
-      childName: 'Alesha Putri',
-      centerName: 'Puri Indah',
-      trialDateFormatted: '2 Des 2026',
-      trialTime: '16:00 WIB',
-    });
-    expect(invalidUrlLandline).toBeNull();
-
-    const invalidUrlShort = buildWhatsappFollowUpUrl({
-      phone: '08123456',
-      parentName: 'Ibu Dewi Kartika',
-      childName: 'Kenzo Pratama',
-      centerName: 'PIK Avenue',
-      trialDateFormatted: '1 Des 2026',
-      trialTime: '15:30 WIB',
-    });
-    expect(invalidUrlShort).toBeNull();
-
-    const invalidUrlEmpty = buildWhatsappFollowUpUrl({
-      phone: '   ',
-      parentName: 'Ibu Dewi Kartika',
-      childName: 'Kenzo Pratama',
-      centerName: 'PIK Avenue',
-      trialDateFormatted: '1 Des 2026',
-      trialTime: '15:30 WIB',
-    });
-    expect(invalidUrlEmpty).toBeNull();
   });
 });
 
