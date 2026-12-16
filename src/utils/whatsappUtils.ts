@@ -1,3 +1,5 @@
+import { TaskTrial, TaskType } from '../types/ec';
+import { daysBetween, formatIndonesianFullDate } from './dateUtils';
 import { normalizePhoneNumber } from './leadIdentityUtils';
 
 const MIN_DIGITS_AFTER_COUNTRY_CODE = 9;
@@ -92,37 +94,40 @@ export function formatWhatsappDisplay(rawPhone: string): string {
   return normalized ? `+${normalized}` : trimmed;
 }
 
-export function formatParentSalutation(parentName: string): string {
-  const cleaned = parentName.trim().replace(/\s+/g, ' ');
-  if (!cleaned) {
-    return 'Bapak/Ibu';
-  }
+/** Pesan tugas. Book Confirm tidak membuka WhatsApp sehingga tidak punya pesan. */
+export function buildTaskMessage(
+  taskType: Exclude<TaskType, 'book_confirm'>,
+  trial: Pick<TaskTrial, 'childName' | 'trialDate' | 'trialTime' | 'attendance'>,
+  todayStr: string
+): string {
+  const child = trial.childName || 'si kecil';
+  const daysUntil = daysBetween(todayStr, trial.trialDate);
+  const day =
+    daysUntil === 0
+      ? 'hari ini'
+      : daysUntil === 1
+        ? 'besok'
+        : `pada ${formatIndonesianFullDate(trial.trialDate)}`;
+  const schedule = trial.trialTime ? `${day} pukul ${trial.trialTime}` : day;
 
-  if (/^(bapak\/ibu|bapak|ibu)\s+/i.test(cleaned)) {
-    return cleaned;
+  switch (taskType) {
+    case 'wa_confirm':
+      return 'Halo Mom/Dad, sudah dapat pesan konfirmasi jadwal trial dari Tele Marketing Sparks? Jika sudah, mohon diklik "Setuju" yaa Mom/Dad 🤗';
+    case 'h3_reminder':
+      return `Halo Mom/Dad, mengingatkan jadwal trial ${child} ${schedule} yaa 😊 Jika ada perubahan jadwal, kabari kami ya Mom/Dad 🤗`;
+    case 'h1_reminder':
+      return `Halo Mom/Dad, mengingatkan ${child} ada jadwal trial ${schedule} yaa 😊 Sampai bertemu, Mom/Dad 🤗`;
+    case 'fu_after_trial':
+      return trial.attendance === 'Hadir'
+        ? `Halo Mom/Dad, terima kasih sudah mengajak ${child} trial 🤗 Bagaimana pengalaman ${child}? Kalau ada pertanyaan soal program atau paket, boleh langsung tanya ke saya yaa Mom/Dad 😊`
+        : `Halo Mom/Dad, kami lihat ${child} belum sempat ikut trial 🙏 Mau kami bantu jadwalkan ulang di waktu yang lebih pas, Mom/Dad? 🤗`;
   }
-
-  return `Bapak/Ibu ${cleaned}`;
 }
 
-export function buildWhatsappFollowUpUrl(params: {
-  phone: string;
-  parentName: string;
-  childName: string;
-  centerName: string;
-  trialDateFormatted: string;
-  trialTime: string;
-}): string | null {
-  const validWhatsapp = getValidIndonesianWhatsappNumber(params.phone);
-  if (!validWhatsapp) {
-    return null;
-  }
-
-  const salutation = formatParentSalutation(params.parentName);
-  const message =
-    `Halo ${salutation}, saya dari tim Education Consultant. ` +
-    `Ingin mengonfirmasi jadwal trial ${params.childName} di ${params.centerName} ` +
-    `pada ${params.trialDateFormatted} pukul ${params.trialTime}. Apakah jadwalnya masih sesuai?`;
-
-  return `https://wa.me/${validWhatsapp}?text=${encodeURIComponent(message)}`;
+/** Tautan wa.me, atau null jika nomor HP tidak valid. */
+export function buildWhatsappUrl(phone: string, message: string): string | null {
+  const validWhatsapp = getValidIndonesianWhatsappNumber(phone);
+  return validWhatsapp
+    ? `https://wa.me/${validWhatsapp}?text=${encodeURIComponent(message)}`
+    : null;
 }

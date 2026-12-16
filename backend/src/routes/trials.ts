@@ -2,6 +2,11 @@ import { Router, Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import { db } from "../config/database";
 import { authenticateToken } from "../middleware/authenticateToken";
+import {
+  getTodayJakartaDate,
+  isUpcomingQueue,
+  normalizeAttendance,
+} from "../utils/trialAttendance";
 
 const router = Router();
 
@@ -21,7 +26,7 @@ interface TrialRow extends RowDataPacket {
   ClassDateFormatted: string | null;
   ClassTimeFormatted: string | null;
   TimeStampDate: string | null;
-  is_show_up: string | number | null;
+  is_show_up: string | number | boolean | null;
   is_paid: string | number | null;
   no_paid_reason: string | null;
   Status: string | null;
@@ -30,13 +35,6 @@ interface TrialRow extends RowDataPacket {
 
 function cleanText(value: string | null | undefined): string {
   return (value ?? "").trim();
-}
-
-function normalizeAttendance(value: string | number | null): "Hadir" | "Tidak Hadir" | null {
-  const normalized = String(value ?? "").trim().toLowerCase();
-  if (["hadir", "1", "true", "yes", "ya"].includes(normalized)) return "Hadir";
-  if (["tidak hadir", "tidakhadir", "0", "false", "no", "tidak"].includes(normalized)) return "Tidak Hadir";
-  return null;
 }
 
 function normalizePayment(value: string | number | null): "Paid" | "Not Paid" | null {
@@ -91,10 +89,11 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
       [account.ec_name]
     );
 
+    const today = getTodayJakartaDate();
     const data = rows.map((row) => {
-      const attendance = normalizeAttendance(row.is_show_up);
-      const paymentConversion = normalizePayment(row.is_paid);
       const trialDate = cleanText(row.ClassDateFormatted);
+      const attendance = normalizeAttendance(row.is_show_up, trialDate, today);
+      const paymentConversion = normalizePayment(row.is_paid);
       const id = cleanText(row._response_key);
       return {
         id,
@@ -108,8 +107,16 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
         trialDate,
         trialTime: normalizeTime(row.ClassTimeFormatted),
         bookingCreatedDate: cleanText(row.TimeStampDate),
-        isUpcomingQueue: cleanText(String(row.is_show_up ?? "")) === "",
-        trialStatus: attendance ? "Sudah Trial" as const : "Belum Trial" as const,
+        isUpcomingQueue: isUpcomingQueue(
+          attendance,
+          trialDate,
+          today,
+          row.is_show_up
+        ),
+        trialStatus:
+          attendance === "Hadir" || attendance === "Tidak Hadir"
+            ? "Sudah Trial" as const
+            : "Belum Trial" as const,
         attendance,
         paymentConversion,
         noPaidReason: row.no_paid_reason,

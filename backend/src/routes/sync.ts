@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { db } from "../config/database";
 import { authenticateSync } from "../middleware/syncAuth";
+import { countRejectedNbd, normalizeNbd, normalizeTta } from "../utils/syncValues";
 
 const router = Router();
 
@@ -54,6 +55,8 @@ const columns = [
   "Tele",
   "WAConfirm",
   "no_paid_reason",
+  "NBD",
+  "TTA",
   "Nama_Lokasi_Raw",
   "Nama_Lokasi_Standard",
   "Center_Terdekat",
@@ -107,6 +110,10 @@ type SyncRunRow = {
   source_name: string;
   status: string;
   started_at: string | Date;
+  total_records: number;
+  inserted_records: number;
+  updated_records: number;
+  deactivated_records: number;
 };
 
 type BatchRow = {
@@ -153,6 +160,14 @@ function getRecordValues(
 
     if (value === undefined || value === null || value === "") {
       return null;
+    }
+
+    if (column === "TTA") {
+      return normalizeTta(value);
+    }
+
+    if (column === "NBD") {
+      return normalizeNbd(value);
     }
 
     if (typeof value === "string") {
@@ -210,10 +225,19 @@ async function finalizeSyncIfComplete(
     transactionStarted = true;
 
     const [runRows] = await connection.execute(
-      `SELECT id, sync_id, source_name, status, started_at
-       FROM sync_runs
-       WHERE sync_id = ?
-       FOR UPDATE`,
+      `SELECT
+          id,
+          sync_id,
+          source_name,
+          status,
+          started_at,
+          total_records,
+          inserted_records,
+          updated_records,
+          deactivated_records
+      FROM sync_runs
+      WHERE sync_id = ?
+      FOR UPDATE`,
       [syncId]
     );
 
@@ -235,6 +259,10 @@ async function finalizeSyncIfComplete(
 
       return {
         status: "success",
+        total_records: Number(run.total_records),
+        inserted_records: Number(run.inserted_records),
+        updated_records: Number(run.updated_records),
+        deactivated_records: Number(run.deactivated_records),
         message: "Snapshot was already finalized.",
       };
     }
@@ -620,6 +648,13 @@ router.post("/", authenticateSync, async (req, res) => {
           ? error.message
           : "Invalid record value.",
     });
+  }
+
+  const rejectedNbdCount = countRejectedNbd(records);
+  if (rejectedNbdCount > 0) {
+    console.warn(
+      `Sync ${sync_id} batch ${batch_number}: ${rejectedNbdCount} NBD tidak valid disimpan sebagai NULL.`
+    );
   }
 
   const payloadHash = createPayloadHash(records);

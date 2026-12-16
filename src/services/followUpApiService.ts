@@ -1,18 +1,17 @@
 import { APP_CONFIG } from '../config/appConfig';
-import { FollowUpLog } from '../types/ec';
 import { getAccessToken } from './authService';
 import { PersistedFollowUpRecord } from './followUpStorageService';
 
 interface FollowUpsApiResponse {
   success: boolean;
   message?: string;
-  data?: FollowUpLog[] | FollowUpLog | { migrated: number; skipped: number; received: number } | { deleted: boolean };
+  data?: { migrated: number; skipped: number; received: number };
 }
 
 async function request<T>(
   endpoint: string,
-  method: 'GET' | 'POST' | 'DELETE' = 'GET',
-  body?: unknown
+  method: 'POST',
+  body: unknown
 ): Promise<T> {
   const token = getAccessToken();
   if (!token) {
@@ -25,7 +24,7 @@ async function request<T>(
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    body: JSON.stringify(body),
   });
 
   const result = await response.json() as T & { success?: boolean; message?: string };
@@ -35,35 +34,6 @@ async function request<T>(
   }
 
   return result;
-}
-
-/** Mengambil seluruh status WA Dibuka milik akun EC yang sedang login. */
-export async function getFollowUps(): Promise<FollowUpLog[]> {
-  const result = await request<FollowUpsApiResponse>('/api/follow-ups');
-  return Array.isArray(result.data) ? result.data : [];
-}
-
-/** Menyimpan status WA Dibuka ke MySQL. Waktu klik dibuat oleh server. */
-export async function saveFollowUp(trialId: string): Promise<FollowUpLog> {
-  const result = await request<FollowUpsApiResponse>(
-    '/api/follow-ups',
-    'POST',
-    { trialId }
-  );
-
-  if (!result.data || Array.isArray(result.data) || !('trialId' in result.data)) {
-    throw new Error('Server tidak mengembalikan status Follow-up yang tersimpan.');
-  }
-
-  return result.data as FollowUpLog;
-}
-
-/** Menghapus status WA Dibuka dari MySQL (Undo). */
-export async function undoFollowUp(trialId: string): Promise<void> {
-  await request<FollowUpsApiResponse>(
-    `/api/follow-ups/${encodeURIComponent(trialId)}`,
-    'DELETE'
-  );
 }
 
 /** Migrasi record localStorage lama. EC pemilik selalu ditentukan oleh JWT di backend. */
@@ -81,9 +51,9 @@ export async function migrateLocalFollowUps(
     }
   );
 
-  if (!result.data || Array.isArray(result.data) || !('migrated' in result.data)) {
+  if (!result.data) {
     throw new Error('Server tidak mengembalikan hasil migrasi Follow-up.');
   }
 
-  return result.data as { migrated: number; skipped: number; received: number };
+  return result.data;
 }
