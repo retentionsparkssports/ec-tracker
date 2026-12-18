@@ -137,3 +137,24 @@ export interface DailyPerformanceSummary {
   summaryText: string;
   allTargetsReached: boolean;
 }
+
+export interface MonthlyKpiMetric {
+  label: string;
+  current: number;
+  targetFullMonth: number;
+  targetToDate: number;
+  percentage: number; // terhadap target sampai hari ini
+  percentageOfFullMonth: number;
+  barWidthPercentage: number;
+  isTargetReached: boolean;
+  tone: KpiTone; // mengikuti target sampai hari ini
+  statusLabel: string;
+}
+
+export interface MonthlyPerformanceSummary {
+  month: string; // YYYY-MM
+  workingDaysFullMonth: number;
+  workingDaysToDate: number;
+  leads: MonthlyKpiMetric;
+  bookings: MonthlyKpiMetric;
+}

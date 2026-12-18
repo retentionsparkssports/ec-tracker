@@ -22,6 +22,7 @@ import { getCompletedTrials } from './services/ecDataService';
 import {
   DailyCheckIn,
   DailyPerformanceSummary,
+  MonthlyPerformanceSummary,
   EcProfile,
   NavTab,
   TaskClickType,
@@ -30,6 +31,7 @@ import {
 } from './types/ec';
 
 import { getDailyPerformance } from './services/performanceApiService';
+import { getMonthlyPerformance } from './services/monthlyPerformanceApiService';
 import { getTasks, saveTaskClick, undoTaskClick } from './services/tasksApiService';
 import { getEcTrials } from './services/trialsApiService';
 import { getTodayDateString } from './utils/dateUtils';
@@ -50,6 +52,13 @@ export default function App() {
   const [isPerformanceLoading, setIsPerformanceLoading] = useState(false);
   const [performanceError, setPerformanceError] = useState<string | null>(null);
   const [performanceRetry, setPerformanceRetry] = useState(0);
+
+  // KPI bulanan dimuat terpisah: kegagalannya tidak boleh merusak KPI harian.
+  const [monthlyPerformance, setMonthlyPerformance] =
+    useState<MonthlyPerformanceSummary | null>(null);
+  const [isMonthlyLoading, setIsMonthlyLoading] = useState(false);
+  const [monthlyError, setMonthlyError] = useState<string | null>(null);
+  const [monthlyRetry, setMonthlyRetry] = useState(0);
 
   const [trialRecords, setTrialRecords] = useState<TrialRecord[]>([]);
   const [isTrialsLoading, setIsTrialsLoading] = useState(false);
@@ -147,6 +156,45 @@ useEffect(() => {
     isActive = false;
   };
 }, [activeProfile, todayStr, performanceRetry]);
+
+  // KPI bulanan: efek sendiri, error sendiri; dimuat ulang saat tanggal WIB berganti.
+  useEffect(() => {
+    if (!activeProfile) {
+      setMonthlyPerformance(null);
+      setMonthlyError(null);
+      setIsMonthlyLoading(false);
+      return;
+    }
+
+    let isActive = true;
+
+    const loadMonthly = async () => {
+      setIsMonthlyLoading(true);
+      setMonthlyError(null);
+
+      try {
+        const result = await getMonthlyPerformance();
+        if (isActive) setMonthlyPerformance(result);
+      } catch (error) {
+        if (isActive) {
+          setMonthlyPerformance(null);
+          setMonthlyError(
+            error instanceof Error
+              ? error.message
+              : 'Gagal mengambil data performa bulanan.'
+          );
+        }
+      } finally {
+        if (isActive) setIsMonthlyLoading(false);
+      }
+    };
+
+    loadMonthly();
+
+    return () => {
+      isActive = false;
+    };
+  }, [activeProfile, todayStr, monthlyRetry]);
 
   // Watch for Asia/Jakarta midnight date rollovers while tab stays open
   useEffect(() => {
@@ -388,6 +436,12 @@ if (isPerformanceLoading || !dailyPerformance) {
             profile={activeProfile}
             checkIn={todayCheckIn}
             performance={dailyPerformance}
+            monthly={{
+              data: monthlyPerformance,
+              isLoading: isMonthlyLoading,
+              error: monthlyError,
+              onRetry: () => setMonthlyRetry((prev) => prev + 1),
+            }}
             taskSummary={taskSummary}
             onCheckIn={handleDailyCheckIn}
             onOpenProfile={() => setIsProfileOpen(true)}

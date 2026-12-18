@@ -3,10 +3,12 @@ import React from 'react';
 import { ChevronRight, UserRound } from 'lucide-react';
 import { DailyCheckInCard } from '../components/DailyCheckInCard';
 import { KpiCard } from '../components/KpiCard';
+import { MonthlyKpiCard } from '../components/MonthlyKpiCard';
 import {
   DailyCheckIn,
   DailyPerformanceSummary,
   EcProfile,
+  MonthlyPerformanceSummary,
   NavTab,
 } from '../types/ec';
 import { TaskSummary, formatTaskSummary } from '../utils/taskStatus';
@@ -15,10 +17,18 @@ import {
   getGreetingByHour,
 } from '../utils/dateUtils';
 
+export interface MonthlyPerformanceState {
+  data: MonthlyPerformanceSummary | null;
+  isLoading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}
+
 interface HomePageProps {
   profile: EcProfile;
   checkIn: DailyCheckIn | null;
   performance: DailyPerformanceSummary;
+  monthly: MonthlyPerformanceState;
   taskSummary: TaskSummary | null; // null: belum dimuat atau gagal dimuat
   onCheckIn: () => void;
   onOpenProfile: () => void;
@@ -29,6 +39,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   profile,
   checkIn,
   performance,
+  monthly,
   taskSummary,
   onCheckIn,
   onOpenProfile,
@@ -96,6 +107,52 @@ export const HomePage: React.FC<HomePageProps> = ({
             {performance.summaryText}
           </p>
         </div>
+      </section>
+
+      <section aria-labelledby="monthly-performance-heading">
+        <div className="flex items-center justify-between mb-3">
+          <h2
+            id="monthly-performance-heading"
+            className="text-sm font-bold text-[#0F2544]"
+          >
+            Monthly Performance
+          </h2>
+
+          <span className="text-xs font-medium text-slate-500">
+            Target Bulanan
+          </span>
+        </div>
+
+        {monthly.data ? (
+          <div className="grid grid-cols-2 gap-3">
+            <MonthlyKpiCard metric={monthly.data.leads} />
+            <MonthlyKpiCard metric={monthly.data.bookings} />
+          </div>
+        ) : monthly.error ? (
+          <div className="rounded-2xl bg-white border border-rose-200 p-4 text-center">
+            <p className="text-sm font-semibold text-[#0F2544]">
+              Gagal memuat Monthly Performance
+            </p>
+            <p className="text-xs text-slate-500 mt-1">{monthly.error}</p>
+            <button
+              type="button"
+              onClick={monthly.onRetry}
+              className="mt-3 min-h-[44px] px-4 rounded-xl bg-[#0F2544] text-white text-xs font-semibold"
+            >
+              Coba lagi
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-4 text-center">
+            <p className="text-xs text-slate-500">
+              {monthly.isLoading ? 'Memuat Monthly Performance...' : ' '}
+            </p>
+          </div>
+        )}
+
+        <p className="mt-3 text-[11px] text-slate-500 leading-relaxed">
+          Target bulanan memakai asumsi 6 hari kerja per pekan.
+        </p>
       </section>
 
       <section aria-label="Pintasan Tugas">
