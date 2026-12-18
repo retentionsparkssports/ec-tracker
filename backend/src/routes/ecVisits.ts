@@ -2,6 +2,13 @@ import { Router, Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import { db } from "../config/database";
 import { authenticateToken } from "../middleware/authenticateToken";
+import { resolveLeadIdentityKey } from "../utils/leadIdentity";
+import {
+  buildMonthlyMetric,
+  countMonthlyUnique,
+  getJakartaParts,
+  getMonthlyRange,
+} from "../utils/monthlyPerformance";
 
 const router = Router();
 
@@ -39,45 +46,6 @@ interface KpiMetric {
   isTargetReached: boolean;
   tone: "red" | "yellow" | "green";
   statusLabel: string;
-}
-
-function normalizePhoneNumber(rawPhone: string | null): string {
-  if (!rawPhone) return "";
-
-  const digitsOnly = rawPhone.trim().replace(/\D/g, "");
-  if (!digitsOnly) return "";
-
-  if (digitsOnly.startsWith("62")) return digitsOnly;
-  if (digitsOnly.startsWith("0")) return `62${digitsOnly.slice(1)}`;
-  if (digitsOnly.startsWith("8")) return `62${digitsOnly}`;
-
-  return digitsOnly;
-}
-
-function normalizeIdentityText(rawText: string | null): string {
-  if (!rawText) return "";
-  return rawText.trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-function resolveLeadIdentityKey(record: EcVisitKpiRow): string {
-  const number = normalizePhoneNumber(record.Number);
-  const child = normalizeIdentityText(record.Child);
-  const bu = normalizeIdentityText(record.BU);
-  const responseKey = (record._response_key ?? "").trim();
-
-  if (number && child && bu) {
-    return JSON.stringify(["ncb", number, child, bu]);
-  }
-
-  if (number && !child && bu) {
-    return JSON.stringify(["nb", number, bu]);
-  }
-
-  if (responseKey) {
-    return JSON.stringify(["rk", responseKey]);
-  }
-
-  return JSON.stringify(["incomplete", number, child, bu]);
 }
 
 function getJakartaDateString(): string {
@@ -290,6 +258,104 @@ router.get(
       res.status(500).json({
         success: false,
         message: "Gagal mengambil data performa EC.",
+      });
+    }
+  }
+);
+
+// KPI bulanan: endpoint terpisah, query terpisah. KPI harian di atas tidak diubah.
+router.get(
+  "/performance/monthly",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const ecAccountId = req.ecAccountId;
+
+      if (!ecAccountId) {
+        res.status(401).json({
+          success: false,
+          message: "Identitas akun EC tidak ditemukan.",
+        });
+        return;
+      }
+
+      // "Hari ini" selalu dari jam server dalam WIB, bukan dari klien.
+      const range = getMonthlyRange(getJakartaParts(new Date()));
+
+      const [accountRows] = await db.execute<EcAccountRow[]>(
+        `SELECT ec_name
+         FROM ec_accounts
+         WHERE id = ? AND status = 'active'
+         LIMIT 1`,
+        [ecAccountId]
+      );
+
+      const account = accountRows[0];
+
+      if (!account) {
+        res.status(403).json({
+          success: false,
+          message: "Akun EC tidak aktif atau tidak ditemukan.",
+        });
+        return;
+      }
+
+      // Hanya baris aktif milik EC yang login. Dedup dilakukan di aplikasi
+      // atas seluruh bulan (bukan per hari).
+      const [visitRows] = await db.execute<EcVisitKpiRow[]>(
+        `SELECT
+           \`Number\`,
+           \`Child\`,
+           \`BU\`,
+           \`Status\`,
+           \`_response_key\`,
+           DATE_FORMAT(\`FTS\`, '%Y-%m-%d') AS FTSDate,
+           DATE_FORMAT(\`TimeStamp\`, '%Y-%m-%d') AS TimeStampDate
+         FROM ec_visits
+         WHERE is_active = 1
+           AND \`EC\` = ?
+           AND (
+             (\`FTS\` >= ? AND \`FTS\` < ?)
+             OR
+             (\`TimeStamp\` >= ? AND \`TimeStamp\` < ?)
+           )`,
+        [account.ec_name, range.start, range.nextStart, range.start, range.nextStart]
+      );
+
+      const counts = countMonthlyUnique(
+        visitRows,
+        range.monthKey,
+        resolveLeadIdentityKey,
+        BOOKING_STATUSES
+      );
+
+      res.json({
+        success: true,
+        data: {
+          month: range.monthKey,
+          daysInMonth: range.daysInMonth,
+          workingDaysFullMonth: range.workingDaysFullMonth,
+          workingDaysToDate: range.workingDaysToDate,
+          leads: buildMonthlyMetric(
+            "Monthly Leads",
+            counts.leads,
+            DAILY_LEADS_TARGET,
+            range
+          ),
+          bookings: buildMonthlyMetric(
+            "Monthly Booking",
+            counts.bookings,
+            DAILY_BOOKINGS_TARGET,
+            range
+          ),
+        },
+      });
+    } catch (error) {
+      console.error("Failed to fetch EC monthly performance:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Gagal mengambil data performa bulanan EC.",
       });
     }
   }
