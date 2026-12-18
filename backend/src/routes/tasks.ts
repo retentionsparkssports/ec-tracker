@@ -8,6 +8,12 @@ import {
   normalizeAttendance,
 } from "../utils/trialAttendance";
 import { resolveBookingDate } from "../utils/bookingDate";
+import {
+  CONTACT_KEY_COLUMNS_SQL,
+  ContactKeySource,
+  computeContactKey,
+} from "../utils/contactKey";
+import { groupClicksByContactKey, selectClicksForTrial } from "../utils/taskClicks";
 
 const router = Router();
 
@@ -27,12 +33,9 @@ interface EcAccountRow extends RowDataPacket {
   ec_name: string;
 }
 
-interface TaskTrialRow extends RowDataPacket {
+interface TaskTrialRow extends RowDataPacket, ContactKeySource {
   _response_key: string;
   Parent: string | null;
-  Number: string | null;
-  Child: string | null;
-  BU: string | null;
   Location: string | null;
   Center: string | null;
   ClassDateFormatted: string;
@@ -45,16 +48,26 @@ interface TaskTrialRow extends RowDataPacket {
 }
 
 interface TaskClickRow extends RowDataPacket {
+  id: number;
+  contact_key: string | null;
   trial_response_key: string;
   task_type: TaskType;
   class_date: string;
   clicked_date: string;
+  created_at: string;
 }
 
-interface OwnedTrialRow extends RowDataPacket {
+interface OwnedTrialRow extends RowDataPacket, ContactKeySource {
   _response_key: string;
   ClassDateFormatted: string;
   isCancelled: number;
+}
+
+/** Booking milik EC yang boleh diubah kliknya, dengan identitas yang sudah pasti ada. */
+interface ClickableTrial {
+  responseKey: string;
+  classDate: string;
+  contactKey: string;
 }
 
 // Definisi Cancelled sama dengan yang dikecualikan oleh GET /api/trials.
@@ -64,10 +77,13 @@ const IS_CANCELLED_SELECT = `(
 ) AS isCancelled`;
 
 const CLICK_SELECT = `SELECT
+    id,
+    contact_key,
     trial_response_key,
     task_type,
     DATE_FORMAT(class_date, '%Y-%m-%d') AS class_date,
-    DATE_FORMAT(clicked_date, '%Y-%m-%d') AS clicked_date
+    DATE_FORMAT(clicked_date, '%Y-%m-%d') AS clicked_date,
+    DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s.%f') AS created_at
   FROM ec_task_clicks`;
 
 function cleanText(value: string | null | undefined): string {
@@ -105,15 +121,19 @@ async function requireActiveAccount(
   return { id, ecName: rows[0].ec_name };
 }
 
-/** Mengembalikan trial milik EC yang boleh diubah kliknya, atau mengirim 404/409 dan null. */
+/**
+ * Mengembalikan booking aktif milik EC yang boleh diubah kliknya, atau mengirim
+ * 404 (tidak ditemukan), 409 (Cancelled), atau 400 (identitas tidak lengkap) dan null.
+ */
 async function requireClickableTrial(
   trialId: string,
   ecName: string,
   res: Response
-): Promise<OwnedTrialRow | null> {
+): Promise<ClickableTrial | null> {
   const [rows] = await db.execute<OwnedTrialRow[]>(
     `SELECT
        \`_response_key\`,
+       ${CONTACT_KEY_COLUMNS_SQL},
        DATE_FORMAT(\`ClassDate\`, '%Y-%m-%d') AS ClassDateFormatted,
        ${IS_CANCELLED_SELECT}
      FROM ec_visits
@@ -135,7 +155,20 @@ async function requireClickableTrial(
     return null;
   }
 
-  return trial;
+  const contactKey = computeContactKey(trial);
+  if (!contactKey) {
+    res.status(400).json({
+      success: false,
+      message: "Identitas booking tidak lengkap (nomor HP, nama anak, atau TimeStamp kosong).",
+    });
+    return null;
+  }
+
+  return {
+    responseKey: trial._response_key,
+    classDate: trial.ClassDateFormatted,
+    contactKey,
+  };
 }
 
 // GET /api/tasks
@@ -150,7 +183,8 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
 
     const [trialRows] = await db.execute<TaskTrialRow[]>(
       `SELECT
-         \`_response_key\`, \`Parent\`, \`Number\`, \`Child\`, \`BU\`,
+         \`_response_key\`, \`Parent\`,
+         ${CONTACT_KEY_COLUMNS_SQL},
          \`Location\`, \`Center\`, \`WAConfirm\`, \`is_show_up\`,
          DATE_FORMAT(\`ClassDate\`, '%Y-%m-%d') AS ClassDateFormatted,
          TIME_FORMAT(\`ClassTime\`, '%H:%i') AS ClassTimeFormatted,
@@ -170,17 +204,15 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
       [account.id]
     );
 
-    const clicksByTrial = new Map<string, ReturnType<typeof toTaskClick>[]>();
-    for (const row of clickRows) {
-      const clicks = clicksByTrial.get(row.trial_response_key) ?? [];
-      clicks.push(toTaskClick(row));
-      clicksByTrial.set(row.trial_response_key, clicks);
-    }
+    // Klik dicocokkan lewat contact_key (identitas booking), bukan _response_key,
+    // sehingga tetap terpasang saat sync mengganti kunci baris untuk booking yang sama.
+    const clicksByContact = groupClicksByContactKey(clickRows);
 
     const data = trialRows.map((row) => {
       const trialDate = row.ClassDateFormatted;
       const nbd = cleanText(row.NbdDate) || null;
       const timeStamp = cleanText(row.TimeStampDate) || null;
+      const contactKey = computeContactKey(row);
 
       return {
         id: row._response_key,
@@ -198,7 +230,9 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
         timeStamp,
         bookingDate: resolveBookingDate(nbd, timeStamp),
         isCancelled: Number(row.isCancelled) === 1,
-        clicks: clicksByTrial.get(row._response_key) ?? [],
+        clicks: contactKey
+          ? selectClicksForTrial(clicksByContact.get(contactKey), trialDate).map(toTaskClick)
+          : [],
       };
     });
 
@@ -210,8 +244,9 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
 });
 
 // POST /api/tasks/clicks
-// class_date dan clicked_date selalu diisi server. Klik ulang pada jadwal yang sama
-// mempertahankan tanggal klik pertama; jika ClassDate berubah, catatan lama ditimpa.
+// contact_key, class_date, dan clicked_date selalu diisi server dari baris aktif yang diklik.
+// Klik ulang pada jadwal yang sama mempertahankan tanggal klik pertama; jika ClassDate
+// berubah, catatan lama ditimpa. trial_response_key hanya disimpan sebagai riwayat.
 router.post("/clicks", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
     const parsed = z
@@ -229,31 +264,35 @@ router.post("/clicks", authenticateToken, async (req: Request, res: Response): P
     if (!trial) return;
 
     const { taskType } = parsed.data;
-    const trialId = trial._response_key;
+    const { responseKey, classDate, contactKey } = trial;
 
     // clicked_date harus di-assign sebelum class_date: MySQL mengevaluasi berurutan.
     await db.execute<ResultSetHeader>(
       `INSERT INTO ec_task_clicks (
-         ec_account_id, trial_response_key, task_type, class_date, clicked_date
+         ec_account_id, contact_key, trial_response_key, task_type, class_date, clicked_date
        )
-       VALUES (?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
+         contact_key = VALUES(contact_key),
+         trial_response_key = VALUES(trial_response_key),
          clicked_date = IF(class_date = VALUES(class_date), clicked_date, VALUES(clicked_date)),
          class_date = VALUES(class_date)`,
-      [account.id, trialId, taskType, trial.ClassDateFormatted, getTodayJakartaDate()]
+      [account.id, contactKey, responseKey, taskType, classDate, getTodayJakartaDate()]
     );
 
+    // Membaca baris yang baru ditulis (kunci booking ini), bukan untuk pencocokan klik.
     const [rows] = await db.execute<TaskClickRow[]>(
       `${CLICK_SELECT}
-       WHERE ec_account_id = ? AND trial_response_key = ? AND task_type = ?
+       WHERE ec_account_id = ? AND contact_key = ? AND trial_response_key = ? AND task_type = ?
        LIMIT 1`,
-      [account.id, trialId, taskType]
+      [account.id, contactKey, responseKey, taskType]
     );
     if (!rows[0]) {
       res.status(500).json({ success: false, message: "Status tugas gagal disimpan." });
       return;
     }
 
+    const trialId = responseKey;
     res.json({ success: true, data: { trialId, ...toTaskClick(rows[0]) } });
   } catch (error) {
     console.error("Failed to save EC task click:", error);
@@ -262,7 +301,8 @@ router.post("/clicks", authenticateToken, async (req: Request, res: Response): P
 });
 
 // DELETE /api/tasks/clicks/:trialId/:taskType
-// Undo. trialId berisi "sha256:..." sehingga harus di-encode oleh klien.
+// Undo, berdasarkan (akun, contact_key, jenis). trialId hanya menunjuk baris aktif yang
+// identitasnya dipakai; berisi "sha256:..." sehingga harus di-encode oleh klien.
 router.delete(
   "/clicks/:trialId/:taskType",
   authenticateToken,
@@ -283,8 +323,8 @@ router.delete(
 
       const [result] = await db.execute<ResultSetHeader>(
         `DELETE FROM ec_task_clicks
-         WHERE ec_account_id = ? AND trial_response_key = ? AND task_type = ?`,
-        [account.id, trial._response_key, taskType.data]
+         WHERE ec_account_id = ? AND contact_key = ? AND task_type = ?`,
+        [account.id, trial.contactKey, taskType.data]
       );
 
       res.json({ success: true, data: { deleted: result.affectedRows > 0 } });
