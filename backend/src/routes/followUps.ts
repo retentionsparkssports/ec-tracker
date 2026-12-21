@@ -3,6 +3,7 @@ import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { z } from "zod";
 import { db } from "../config/database";
 import { authenticateToken } from "../middleware/authenticateToken";
+import { errorCode } from "../utils/logSafe";
 
 const router = Router();
 
@@ -125,7 +126,7 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
       data: rows.map((row) => toFollowUpLog(row, ecAccountId)),
     });
   } catch (error) {
-    console.error("Failed to fetch EC follow-ups:", error);
+    console.error("Failed to fetch EC follow-ups:", errorCode(error));
     res.status(500).json({ success: false, message: "Gagal mengambil status Follow-up." });
   }
 });
@@ -183,7 +184,7 @@ router.post("/", authenticateToken, async (req: Request, res: Response): Promise
       data: toFollowUpLog(saved, ecAccountId),
     });
   } catch (error) {
-    console.error("Failed to save EC follow-up:", error);
+    console.error("Failed to save EC follow-up:", errorCode(error));
     res.status(500).json({ success: false, message: "Gagal menyimpan status Follow-up." });
   }
 });
@@ -253,7 +254,7 @@ router.post("/migrate", authenticateToken, async (req: Request, res: Response): 
       data: { migrated, skipped, received: parsed.data.records.length },
     });
   } catch (error) {
-    console.error("Failed to migrate local Follow-up records:", error);
+    console.error("Failed to migrate local Follow-up records:", errorCode(error));
     res.status(500).json({ success: false, message: "Migrasi Follow-up dari browser gagal." });
   }
 });
@@ -293,7 +294,7 @@ router.delete("/:trialId", authenticateToken, async (req: Request, res: Response
       data: { deleted: result.affectedRows > 0 },
     });
   } catch (error) {
-    console.error("Failed to undo EC follow-up:", error);
+    console.error("Failed to undo EC follow-up:", errorCode(error));
     res.status(500).json({ success: false, message: "Gagal membatalkan status Follow-up." });
   }
 });

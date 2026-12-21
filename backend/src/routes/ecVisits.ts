@@ -9,6 +9,7 @@ import {
   getJakartaParts,
   getMonthlyRange,
 } from "../utils/monthlyPerformance";
+import { errorCode } from "../utils/logSafe";
 
 const router = Router();
 
@@ -253,7 +254,7 @@ router.get(
         },
       });
     } catch (error) {
-      console.error("Failed to fetch EC performance:", error);
+      console.error("Failed to fetch EC performance:", errorCode(error));
 
       res.status(500).json({
         success: false,
@@ -351,7 +352,7 @@ router.get(
         },
       });
     } catch (error) {
-      console.error("Failed to fetch EC monthly performance:", error);
+      console.error("Failed to fetch EC monthly performance:", errorCode(error));
 
       res.status(500).json({
         success: false,

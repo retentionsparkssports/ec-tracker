@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "../config/database";
 import { authenticateSync } from "../middleware/syncAuth";
 import { countRejectedNbd, normalizeNbd, normalizeTta } from "../utils/syncValues";
+import { errorCode } from "../utils/logSafe";
 
 const router = Router();
 
@@ -520,10 +521,7 @@ async function finalizeSyncIfComplete(
           [SNAPSHOT_LOCK_NAME]
         );
       } catch (releaseError) {
-        console.error(
-          "Failed to release snapshot lock:",
-          releaseError
-        );
+        console.error("Failed to release snapshot lock:", errorCode(releaseError));
       }
     }
 
@@ -877,10 +875,7 @@ router.post("/", authenticateSync, async (req, res) => {
         ? error.message
         : "Unknown sync error";
 
-    console.error(
-      "EC visit staging batch failed:",
-      error
-    );
+    console.error("EC visit staging batch failed:", errorCode(error));
 
     try {
       await recordFailedBatch(
@@ -892,10 +887,7 @@ router.post("/", authenticateSync, async (req, res) => {
         errorMessage
       );
     } catch (logError) {
-      console.error(
-        "Failed to record failed staging batch:",
-        logError
-      );
+      console.error("Failed to record failed staging batch:", errorCode(logError));
     }
 
     return res.status(500).json({
@@ -935,10 +927,7 @@ router.post("/", authenticateSync, async (req, res) => {
       finalization,
     });
   } catch (error) {
-    console.error(
-      "EC visit snapshot finalization failed:",
-      error
-    );
+    console.error("EC visit snapshot finalization failed:", errorCode(error));
 
     return res.status(500).json({
       success: false,

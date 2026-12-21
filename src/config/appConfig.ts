@@ -1,6 +1,13 @@
+import { resolveApiBaseUrl } from './resolveApiBaseUrl';
+
 export const APP_CONFIG = {
   appName: 'EC Tracker',
-  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000',
+  apiBaseUrl: resolveApiBaseUrl({
+    PROD: import.meta.env.PROD,
+    VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
+    // Hanya dev: import.meta.env.DEV bernilai false di build produksi sehingga literal ini dibuang.
+    devFallback: import.meta.env.DEV ? 'http://localhost:4000' : undefined,
+  }),
   dailyLeadsTarget: 15,
   dailyBookingsTarget: 2,
   /**
