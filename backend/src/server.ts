@@ -12,6 +12,8 @@ import followUpsRouter from "./routes/followUps";
 import tasksRouter from "./routes/tasks";
 import accountRotationRouter from "./routes/accountRotation";
 import { parseTrustProxyHops } from "./utils/trustProxy";
+import { validateAppUrlForProduction } from "./utils/appUrl";
+import { errorCode } from "./utils/logSafe";
 
 dotenv.config();
 
@@ -21,6 +23,18 @@ const app = express();
 app.set("trust proxy", parseTrustProxyHops(process.env.TRUST_PROXY_HOPS));
 
 const PORT = Number(process.env.PORT) || 4000;
+const appUrlProblem = validateAppUrlForProduction(
+  process.env.NODE_ENV,
+  process.env.APP_URL
+);
+
+if (appUrlProblem) {
+  // Berhenti saat start; pesan tidak memuat nilai env.
+  console.error(`Konfigurasi tidak valid: ${appUrlProblem}`);
+  process.exit(1);
+}
+
+// Default localhost hanya untuk pengembangan lokal (produksi sudah divalidasi di atas).
 const APP_URL = process.env.APP_URL || "http://localhost:3000";
 
 app.use(helmet());
@@ -28,7 +42,6 @@ app.use(helmet());
 app.use(
   cors({
     origin: APP_URL,
-    credentials: true,
   })
 );
 
@@ -61,7 +74,7 @@ app.get("/api/health/db", async (_req, res) => {
       result: rows,
     });
   } catch (error) {
-    console.error("Database connection error:", error);
+    console.error("Database connection error:", errorCode(error));
 
     res.status(500).json({
       success: false,

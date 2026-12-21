@@ -4,6 +4,7 @@ import { RowDataPacket, ResultSetHeader } from "mysql2";
 import { z } from "zod";
 import { db } from "../config/database";
 import { authenticateToken } from "../middleware/authenticateToken";
+import { errorCode } from "../utils/logSafe";
 
 const router = Router();
 
@@ -87,7 +88,7 @@ router.post("/", authenticateToken, async (req, res) => {
       data: formatCheckIn(rows[0], ecId),
     });
   } catch (error) {
-    console.error("Create check-in error:", error);
+    console.error("Create check-in error:", errorCode(error));
 
     res.status(500).json({
       success: false,
@@ -130,7 +131,7 @@ router.get("/today", authenticateToken, async (req, res) => {
       data: rows[0] ? formatCheckIn(rows[0], ecId) : null,
     });
   } catch (error) {
-    console.error("Get today check-in error:", error);
+    console.error("Get today check-in error:", errorCode(error));
 
     res.status(500).json({
       success: false,
@@ -166,7 +167,7 @@ router.get("/history", authenticateToken, async (req, res) => {
       data: history,
     });
   } catch (error) {
-    console.error("Get check-in history error:", error);
+    console.error("Get check-in history error:", errorCode(error));
 
     res.status(500).json({
       success: false,

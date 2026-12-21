@@ -7,6 +7,7 @@ import {
   isUpcomingQueue,
   normalizeAttendance,
 } from "../utils/trialAttendance";
+import { errorCode } from "../utils/logSafe";
 
 const router = Router();
 
@@ -125,7 +126,7 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
 
     res.json({ success: true, data });
   } catch (error) {
-    console.error("Failed to fetch EC trials:", error);
+    console.error("Failed to fetch EC trials:", errorCode(error));
     res.status(500).json({ success: false, message: "Gagal mengambil data trial dari database." });
   }
 });

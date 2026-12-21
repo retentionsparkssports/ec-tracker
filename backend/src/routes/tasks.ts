@@ -14,6 +14,7 @@ import {
   computeContactKey,
 } from "../utils/contactKey";
 import { groupClicksByContactKey, selectClicksForTrial } from "../utils/taskClicks";
+import { errorCode } from "../utils/logSafe";
 
 const router = Router();
 
@@ -238,7 +239,7 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
 
     res.json({ success: true, data });
   } catch (error) {
-    console.error("Failed to fetch EC tasks:", error);
+    console.error("Failed to fetch EC tasks:", errorCode(error));
     res.status(500).json({ success: false, message: "Gagal mengambil data tugas." });
   }
 });
@@ -295,7 +296,7 @@ router.post("/clicks", authenticateToken, async (req: Request, res: Response): P
     const trialId = responseKey;
     res.json({ success: true, data: { trialId, ...toTaskClick(rows[0]) } });
   } catch (error) {
-    console.error("Failed to save EC task click:", error);
+    console.error("Failed to save EC task click:", errorCode(error));
     res.status(500).json({ success: false, message: "Gagal menyimpan status tugas." });
   }
 });
@@ -329,7 +330,7 @@ router.delete(
 
       res.json({ success: true, data: { deleted: result.affectedRows > 0 } });
     } catch (error) {
-      console.error("Failed to undo EC task click:", error);
+      console.error("Failed to undo EC task click:", errorCode(error));
       res.status(500).json({ success: false, message: "Gagal membatalkan status tugas." });
     }
   }
