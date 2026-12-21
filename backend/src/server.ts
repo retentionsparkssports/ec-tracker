@@ -10,10 +10,15 @@ import ecVisitsRouter from "./routes/ecVisits";
 import trialsRouter from "./routes/trials";
 import followUpsRouter from "./routes/followUps";
 import tasksRouter from "./routes/tasks";
+import accountRotationRouter from "./routes/accountRotation";
+import { parseTrustProxyHops } from "./utils/trustProxy";
 
 dotenv.config();
 
 const app = express();
+
+// Jumlah hop proxy tepercaya (Hostinger/ngrok) agar req.ip adalah IP klien.
+app.set("trust proxy", parseTrustProxyHops(process.env.TRUST_PROXY_HOPS));
 
 const PORT = Number(process.env.PORT) || 4000;
 const APP_URL = process.env.APP_URL || "http://localhost:3000";
@@ -35,6 +40,7 @@ app.use("/api/ec-visits", ecVisitsRouter);
 app.use("/api/trials", trialsRouter);
 app.use("/api/follow-ups", followUpsRouter);
 app.use("/api/tasks", tasksRouter);
+app.use("/api/admin/accounts", accountRotationRouter);
 
 app.get("/api/health", (_req, res) => {
   res.json({
@@ -63,6 +69,36 @@ app.get("/api/health/db", async (_req, res) => {
     });
   }
 });
+
+// Penanganan error global: tidak mencetak body/stack (pesan JSON.parse bisa memuat
+// potongan body, termasuk password) dan membalas generik.
+app.use(
+  (
+    error: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const err = error as { status?: unknown; type?: unknown };
+    const status =
+      typeof err?.status === "number" && err.status >= 400 && err.status < 500
+        ? err.status
+        : 500;
+
+    console.error(
+      "Unhandled request error:",
+      typeof err?.type === "string" ? err.type : status
+    );
+
+    res.status(status).json({
+      success: false,
+      message:
+        status === 500
+          ? "Terjadi kesalahan pada server."
+          : "Permintaan tidak valid.",
+    });
+  }
+);
 
 app.listen(PORT, () => {
   console.log(`EC Tracker API running at http://localhost:${PORT}`);
