@@ -10,11 +10,14 @@ import {
   getMonthlyRange,
 } from "../utils/monthlyPerformance";
 import { errorCode } from "../utils/logSafe";
+import { getTargetsForMonth } from "../services/kpiTargets";
+import type { DbLike } from "../services/dbTypes";
 
 const router = Router();
 
-const DAILY_LEADS_TARGET = 15;
-const DAILY_BOOKINGS_TARGET = 2;
+const pool: DbLike = {
+  execute: (sql, params) => db.execute(sql, params as never[]),
+};
 
 const BOOKING_STATUSES = new Set([
   "Booking Tatap Muka",
@@ -210,22 +213,25 @@ router.get(
       const leadsCount = uniqueLeadIdentities.size;
       const bookingsCount = uniqueBookingIdentities.size;
 
+      // Target harian mengikuti bulan dari tanggal yang diminta.
+      const targets = await getTargetsForMonth(pool, requestedDate.slice(0, 7));
+
       const leads = buildKpiMetric(
         "Daily Leads",
         leadsCount,
-        DAILY_LEADS_TARGET
+        targets.dailyLeads
       );
 
       const bookings = buildKpiMetric(
         "Daily Booking",
         bookingsCount,
-        DAILY_BOOKINGS_TARGET
+        targets.dailyBookings
       );
 
-      const remainingLeads = Math.max(0, DAILY_LEADS_TARGET - leadsCount);
+      const remainingLeads = Math.max(0, targets.dailyLeads - leadsCount);
       const remainingBookings = Math.max(
         0,
-        DAILY_BOOKINGS_TARGET - bookingsCount
+        targets.dailyBookings - bookingsCount
       );
       const allTargetsReached =
         leads.isTargetReached && bookings.isTargetReached;
@@ -330,9 +336,12 @@ router.get(
         BOOKING_STATUSES
       );
 
+      const targets = await getTargetsForMonth(pool, range.monthKey);
+
       res.json({
         success: true,
         data: {
+          targetSource: targets.source,
           month: range.monthKey,
           daysInMonth: range.daysInMonth,
           workingDaysFullMonth: range.workingDaysFullMonth,
@@ -340,13 +349,15 @@ router.get(
           leads: buildMonthlyMetric(
             "Monthly Leads",
             counts.leads,
-            DAILY_LEADS_TARGET,
+            targets.dailyLeads,
+            targets.monthlyLeads,
             range
           ),
           bookings: buildMonthlyMetric(
             "Monthly Booking",
             counts.bookings,
-            DAILY_BOOKINGS_TARGET,
+            targets.dailyBookings,
+            targets.monthlyBookings,
             range
           ),
         },

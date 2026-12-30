@@ -11,6 +11,7 @@ import {
   MonthlyPerformanceSummary,
   NavTab,
 } from '../types/ec';
+import { toDailyDisplay } from '../utils/dailyDisplay';
 import { TaskSummary, formatTaskSummary } from '../utils/taskStatus';
 import {
   formatIndonesianFullDate,
@@ -48,6 +49,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const now = new Date();
   const greeting = getGreetingByHour(now);
   const formattedDate = formatIndonesianFullDate(now);
+  const daily = toDailyDisplay(performance);
 
   return (
     <div className="space-y-6">
@@ -86,7 +88,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             id="daily-performance-heading"
             className="text-sm font-bold text-[#0F2544]"
           >
-            Daily Performance
+            Pencapaian Hari Ini
           </h2>
 
           <span className="text-xs font-medium text-slate-500">
@@ -95,16 +97,13 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <KpiCard metric={performance.leads} />
-          <KpiCard metric={performance.bookings} />
+          <KpiCard metric={daily.leads} />
+          <KpiCard metric={daily.bookings} />
         </div>
 
         <div className="mt-3 rounded-xl bg-white border border-slate-200/80 px-4 py-3">
           <p className="text-xs text-slate-700 leading-relaxed">
-            <span className="font-semibold text-[#0F2544]">
-              Ringkasan:{' '}
-            </span>
-            {performance.summaryText}
+            {daily.summaryText}
           </p>
         </div>
       </section>
@@ -115,7 +114,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             id="monthly-performance-heading"
             className="text-sm font-bold text-[#0F2544]"
           >
-            Monthly Performance
+            Pencapaian Bulan Ini
           </h2>
 
           <span className="text-xs font-medium text-slate-500">
@@ -125,13 +124,17 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         {monthly.data ? (
           <div className="grid grid-cols-2 gap-3">
-            <MonthlyKpiCard metric={monthly.data.leads} />
-            <MonthlyKpiCard metric={monthly.data.bookings} />
+            <MonthlyKpiCard
+              metric={{ ...monthly.data.leads, label: 'Leads Bulan Ini' }}
+            />
+            <MonthlyKpiCard
+              metric={{ ...monthly.data.bookings, label: 'Booking Bulan Ini' }}
+            />
           </div>
         ) : monthly.error ? (
           <div className="rounded-2xl bg-white border border-rose-200 p-4 text-center">
             <p className="text-sm font-semibold text-[#0F2544]">
-              Gagal memuat Monthly Performance
+              Gagal memuat Pencapaian Bulan Ini
             </p>
             <p className="text-xs text-slate-500 mt-1">{monthly.error}</p>
             <button
@@ -145,14 +148,11 @@ export const HomePage: React.FC<HomePageProps> = ({
         ) : (
           <div className="rounded-2xl bg-white border border-slate-200/80 p-4 text-center">
             <p className="text-xs text-slate-500">
-              {monthly.isLoading ? 'Memuat Monthly Performance...' : ' '}
+              {monthly.isLoading ? 'Memuat Pencapaian Bulan Ini...' : ' '}
             </p>
           </div>
         )}
 
-        <p className="mt-3 text-[11px] text-slate-500 leading-relaxed">
-          Target bulanan memakai asumsi 6 hari kerja per pekan.
-        </p>
       </section>
 
       <section aria-label="Pintasan Tugas">

@@ -25,17 +25,32 @@ import {
   MonthlyPerformanceSummary,
   EcProfile,
   NavTab,
+  LeadClickType,
+  LeadTask,
   TaskClickType,
+  TaskClick,
   TaskTrial,
   TrialRecord,
 } from './types/ec';
 
 import { getDailyPerformance } from './services/performanceApiService';
 import { getMonthlyPerformance } from './services/monthlyPerformanceApiService';
-import { getTasks, saveTaskClick, undoTaskClick } from './services/tasksApiService';
+import {
+  getLeadTasks,
+  getTasks,
+  saveLeadClick,
+  saveTaskClick,
+  undoTaskClick,
+} from './services/tasksApiService';
 import { getEcTrials } from './services/trialsApiService';
 import { getTodayDateString } from './utils/dateUtils';
-import { buildTaskCards, summarizeTasks } from './utils/taskStatus';
+import { buildLeadCards, summarizeLeadCards } from './utils/leadTasks';
+import {
+  buildTaskCards,
+  filterActiveTaskCards,
+  findValidClick,
+  summarizeTasks,
+} from './utils/taskStatus';
 
 
 
@@ -68,6 +83,9 @@ export default function App() {
   const [tasks, setTasks] = useState<TaskTrial[] | null>(null);
   const [tasksError, setTasksError] = useState<string | null>(null);
   const [tasksRetry, setTasksRetry] = useState(0);
+  const [leads, setLeads] = useState<LeadTask[] | null>(null);
+  const [leadsError, setLeadsError] = useState<string | null>(null);
+  const [leadsRetry, setLeadsRetry] = useState(0);
 
     // Sync Check-in from MySQL whenever the logged-in EC
     // or Asia/Jakarta calendar date changes. Legacy localStorage records are
@@ -214,11 +232,11 @@ useEffect(() => {
     };
   }, []);
 
-  // Results seluruhnya berasal dari MySQL melalui backend.
+  // Halaman Hasil seluruhnya berasal dari MySQL melalui backend.
   // Endpoint sudah membatasi data berdasarkan EC pada JWT.
   const ecTrials = useMemo(
-    () => getCompletedTrials(trialRecords),
-    [trialRecords]
+    () => getCompletedTrials(trialRecords, todayStr),
+    [trialRecords, todayStr]
   );
 
   useEffect(() => {
@@ -277,10 +295,53 @@ useEffect(() => {
     };
   }, [activeProfile, todayStr, tasksRetry]);
 
+  // Tugas Leads dimuat terpisah agar kegagalannya tidak menutup Tugas Booking.
+  useEffect(() => {
+    setLeads(null);
+    setLeadsError(null);
+    if (!activeProfile) return;
+
+    let isActive = true;
+    getLeadTasks()
+      .then((records) => {
+        if (isActive) setLeads(records);
+      })
+      .catch((error) => {
+        if (isActive) {
+          setLeadsError(
+            error instanceof Error ? error.message : 'Gagal mengambil data Tugas Leads.'
+          );
+        }
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [activeProfile, todayStr, leadsRetry]);
+
+  // Kartu H+1 atau lebih sudah masuk Hasil. Hanya hasil kartu yang disaring: state `tasks`
+  // tetap utuh karena followUpClicks (tombol FU di Hasil) membacanya.
   const taskCards = useMemo(
-    () => (tasks ? buildTaskCards(tasks, todayStr) : null),
+    () => (tasks ? filterActiveTaskCards(buildTaskCards(tasks, todayStr)) : null),
     [tasks, todayStr]
   );
+  const leadCards = useMemo(
+    () => (leads ? buildLeadCards(leads, todayStr) : null),
+    [leads, todayStr]
+  );
+  const leadSummary = useMemo(
+    () => (leadCards ? summarizeLeadCards(leadCards) : null),
+    [leadCards]
+  );
+  // Klik FU Setelah Trial dari data tugas, untuk tombol FU di halaman Hasil.
+  const followUpClicks = useMemo(() => {
+    const map = new Map<string, TaskClick>();
+    for (const trial of tasks ?? []) {
+      const click = findValidClick(trial, 'fu_after_trial');
+      if (click) map.set(trial.id, click);
+    }
+    return map;
+  }, [tasks]);
   const taskSummary = useMemo(
     () => (taskCards ? summarizeTasks(taskCards) : null),
     [taskCards]
@@ -349,6 +410,49 @@ useEffect(() => {
     }
   };
 
+  const updateLeadClicks = (
+    leadId: string,
+    update: (clicks: LeadTask['clicks']) => LeadTask['clicks']
+  ) => {
+    setLeads(
+      (current) =>
+        current?.map((lead) =>
+          lead.id === leadId ? { ...lead, clicks: update(lead.clicks) } : lead
+        ) ?? null
+    );
+  };
+
+  const handleLeadClick = async (leadId: string, taskType: LeadClickType) => {
+    try {
+      const saved = await saveLeadClick(leadId, taskType);
+      updateLeadClicks(leadId, (clicks) => [
+        ...clicks.filter((click) => click.taskType !== taskType),
+        saved,
+      ]);
+    } catch (error) {
+      console.error('Lead click save failed:', error);
+      window.alert(
+        error instanceof Error ? error.message : 'Status tugas gagal disimpan ke server.'
+      );
+    }
+  };
+
+  const handleUndoLeadClick = async (leadId: string, taskType: LeadClickType) => {
+    if (!window.confirm('Batalkan tugas ini? Catatan klik akan dihapus.')) return;
+
+    try {
+      await undoTaskClick(leadId, taskType);
+      updateLeadClicks(leadId, (clicks) =>
+        clicks.filter((click) => click.taskType !== taskType)
+      );
+    } catch (error) {
+      console.error('Lead click undo failed:', error);
+      window.alert(
+        error instanceof Error ? error.message : 'Status tugas gagal dibatalkan.'
+      );
+    }
+  };
+
   const handleUndoTaskClick = async (trialId: string, taskType: TaskClickType) => {
     if (!window.confirm('Batalkan tugas ini? Catatan klik akan dihapus.')) return;
 
@@ -376,7 +480,7 @@ if (isPerformanceLoading || !dailyPerformance) {
         {performanceError ? (
           <>
             <p className="text-sm font-bold text-red-600">
-              Gagal Memuat Daily Performance
+              Gagal Memuat Pencapaian Hari Ini
             </p>
 
             <p className="text-xs text-slate-500 mt-2">
@@ -394,7 +498,7 @@ if (isPerformanceLoading || !dailyPerformance) {
         ) : (
           <>
             <p className="text-sm font-semibold text-[#0F2544]">
-              Memuat Daily Performance...
+              Memuat Pencapaian Hari Ini...
             </p>
 
             <p className="text-xs text-slate-500 mt-2">
@@ -494,14 +598,26 @@ if (isPerformanceLoading || !dailyPerformance) {
           <TasksPage
             cards={taskCards}
             summary={taskSummary}
+            leadCards={leadCards}
+            leadSummary={leadSummary}
+            leadsError={leadsError}
+            onRetryLeads={() => setLeadsRetry((value) => value + 1)}
             todayStr={todayStr}
             onTaskClick={handleTaskClick}
             onUndoTaskClick={handleUndoTaskClick}
+            onLeadClick={handleLeadClick}
+            onUndoLeadClick={handleUndoLeadClick}
           />
         )}
 
         {activeTab === 'results' && !isTrialsLoading && !trialsError && (
-          <ResultsPage trials={ecTrials} />
+          <ResultsPage
+            trials={ecTrials}
+            todayStr={todayStr}
+            followUpClicks={followUpClicks}
+            onTaskClick={handleTaskClick}
+            onUndoTaskClick={handleUndoTaskClick}
+          />
         )}
 
         {activeTab === 'poi' && <PoiPage />}
@@ -510,7 +626,9 @@ if (isPerformanceLoading || !dailyPerformance) {
       <BottomNav
         activeTab={activeTab}
         onChangeTab={setActiveTab}
-        pendingTasksCount={taskSummary?.taskCount}
+        pendingTasksCount={
+          taskSummary ? taskSummary.taskCount + (leadSummary?.taskCount ?? 0) : undefined
+        }
       />
 
       <ProfileSheet

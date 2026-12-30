@@ -1,8 +1,8 @@
 // Perhitungan KPI bulanan EC. Fungsi murni: tidak membaca jam perangkat,
 // tidak bergantung zona waktu mesin, dan tidak menyentuh database.
 
-/** Hari kerja per pekan, sama untuk semua EC. Ubah di sini bila kebijakan berubah. */
-export const WORKING_DAYS_PER_WEEK = 6;
+/** Hari libur tetap tiap pekan (0 = Minggu ... 1 = Senin). Libur nasional tetap dihitung hari kerja. */
+export const WEEKLY_DAY_OFF = 1;
 
 export type KpiTone = "red" | "yellow" | "green";
 
@@ -43,9 +43,19 @@ export function getDaysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-/** Hari kerja dari sejumlah hari kalender: Math.round(hari x 6 / 7). */
-export function getWorkingDays(calendarDays: number): number {
-  return Math.round((calendarDays * WORKING_DAYS_PER_WEEK) / 7);
+/** Hari kerja = bukan Senin. Hari dalam pekan dari tanggal kalender WIB (komponen y/m/d), tanpa jam perangkat. */
+export function isWorkingDay(year: number, month: number, day: number): boolean {
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay() !== WEEKLY_DAY_OFF;
+}
+
+/** Jumlah hari kerja dari tanggal 1 sampai `upToDay` (inklusif). */
+export function countWorkingDays(year: number, month: number, upToDay: number): number {
+  const last = Math.min(Math.max(upToDay, 0), getDaysInMonth(year, month));
+  let count = 0;
+  for (let day = 1; day <= last; day += 1) {
+    if (isWorkingDay(year, month, day)) count += 1;
+  }
+  return count;
 }
 
 export interface MonthlyRange {
@@ -75,8 +85,8 @@ export function getMonthlyRange(parts: MonthParts): MonthlyRange {
     start: `${parts.year}-${pad(parts.month)}-01`,
     nextStart: `${nextYear}-${pad(nextMonth)}-01`,
     daysInMonth,
-    workingDaysFullMonth: getWorkingDays(daysInMonth),
-    workingDaysToDate: getWorkingDays(day),
+    workingDaysFullMonth: countWorkingDays(parts.year, parts.month, daysInMonth),
+    workingDaysToDate: countWorkingDays(parts.year, parts.month, day),
   };
 }
 
@@ -84,9 +94,11 @@ export function buildMonthlyMetric(
   label: string,
   current: number,
   dailyTarget: number,
-  range: Pick<MonthlyRange, "workingDaysFullMonth" | "workingDaysToDate">
+  monthlyTarget: number,
+  range: Pick<MonthlyRange, "workingDaysToDate">
 ): MonthlyKpiMetric {
-  const targetFullMonth = range.workingDaysFullMonth * dailyTarget;
+  // Target bulan penuh = angka bulanan dari tabel; sampai hari ini = harian x hari kerja.
+  const targetFullMonth = monthlyTarget;
   const targetToDate = range.workingDaysToDate * dailyTarget;
 
   const percentage =

@@ -14,7 +14,7 @@ const PROGRESS_BAR_COLORS: Record<KpiTone, string> = {
 
 export const KpiCard: React.FC<KpiCardProps> = ({ metric }) => {
   const badgeTone = metric.tone;
-  const badgeIcon = metric.isTargetReached ? 'check' : 'clock';
+  const badgeIcon = metric.isTargetReached ? 'check' : 'alert';
 
   return (
     <div className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-2xs flex flex-col justify-between">

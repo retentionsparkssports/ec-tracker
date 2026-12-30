@@ -4,7 +4,7 @@ import {
   LeadActivityRecord,
   TrialRecord,
 } from '../types/ec';
-import { getTodayDateString } from '../utils/dateUtils';
+import { getTodayDateString, isValidCalendarDate } from '../utils/dateUtils';
 
 /**
  * Filters records by EC ID (mirrors future Supabase RLS policy `ec_id = auth.uid()`).
@@ -24,13 +24,22 @@ export function getUpcomingTrialsForEc(trials: TrialRecord[], ecId: string): Tri
   return filterTrialsByEc(trials, ecId).filter((trial) => trial.isUpcomingQueue);
 }
 
-export function getCompletedTrials(trials: TrialRecord[]): TrialRecord[] {
-  return trials.filter(
-    (trial) =>
-      trial.attendance === 'Hadir' ||
-      trial.attendance === 'Tidak Hadir' ||
-      trial.attendance === 'Belum Hadir'
-  );
+/**
+ * Aturan halaman Hasil (tanggal WIB):
+ * - Tidak Hadir: masuk, tanggal berapa pun (asal valid).
+ * - Hadir / Menunggu Trial: masuk hanya bila tanggal trial < hari ini.
+ * ClassDate kosong atau tidak valid tidak pernah masuk. Cancelled tidak dikirim ke sini oleh backend.
+ */
+export function getCompletedTrials(trials: TrialRecord[], todayStr: string): TrialRecord[] {
+  if (!isValidCalendarDate(todayStr)) return [];
+  return trials.filter((trial) => {
+    if (!isValidCalendarDate(trial.trialDate)) return false;
+    if (trial.attendance === 'Tidak Hadir') return true;
+    if (trial.attendance === 'Hadir' || trial.attendance === 'Menunggu Trial') {
+      return trial.trialDate < todayStr;
+    }
+    return false;
+  });
 }
 
 export function getTodayCheckInForEc(

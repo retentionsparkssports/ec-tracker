@@ -1,4 +1,4 @@
-export type AttendanceStatus = "Hadir" | "Tidak Hadir" | "Belum Hadir" | null;
+export type AttendanceStatus = "Hadir" | "Tidak Hadir" | "Menunggu Trial" | null;
 
 export function getTodayJakartaDate(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -36,7 +36,8 @@ export function normalizeAttendance(
   const normalized = String(value ?? "").trim().toLowerCase();
   if (["hadir", "1", "true", "yes", "ya"].includes(normalized)) return "Hadir";
   if (["tidak hadir", "tidakhadir"].includes(normalized)) return "Tidak Hadir";
-  if (normalized === "belum hadir") return "Belum Hadir";
+  // "belum hadir" adalah alias lama, dipertahankan selama masa transisi.
+  if (["menunggu trial", "belum hadir"].includes(normalized)) return "Menunggu Trial";
 
   if (value === null) return null;
 
@@ -52,7 +53,7 @@ export function normalizeAttendance(
     ) {
       return "Tidak Hadir";
     }
-    return "Belum Hadir";
+    return "Menunggu Trial";
   }
 
   return null;
@@ -64,9 +65,9 @@ export function isUpcomingQueue(
   today: string = getTodayJakartaDate(),
   sourceValue: string | number | boolean | null = null
 ): boolean {
-  // Belum Hadir is always visible in Upcoming, even when ClassDate has passed
+  // Menunggu Trial is always visible in Upcoming, even when ClassDate has passed
   // (Apps Script converts it to Tidak Hadir on the next sync).
-  if (attendance === "Belum Hadir") return true;
+  if (attendance === "Menunggu Trial") return true;
   if (attendance !== null) return false;
 
   // Legacy NULL rows: only queued when the source is truly NULL and the date

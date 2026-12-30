@@ -17,7 +17,7 @@ interface NavItemConfig {
 const NAV_ITEMS: NavItemConfig[] = [
   { id: 'home', label: 'Home', Icon: Home },
   { id: 'tasks', label: 'Tugas', Icon: ListTodo },
-  { id: 'results', label: 'Results', Icon: ClipboardCheck },
+  { id: 'results', label: 'Hasil', Icon: ClipboardCheck },
   { id: 'poi', label: 'POI', Icon: MapPin },
 ];
 

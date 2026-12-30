@@ -1,4 +1,4 @@
-import { TaskClick, TaskTrial, TaskType } from '../types/ec';
+import { LeadClick, LeadClickType, TaskClick, TaskTrial, TaskType } from '../types/ec';
 import { daysBetween } from './dateUtils';
 
 /** Nilai kolom WAConfirm yang dianggap selesai (dibandingkan setelah trim dan huruf kecil). */
@@ -10,11 +10,16 @@ const H1_MIN_BOOKING_GAP_DAYS = 1;
 /** locked = abu, todo = merah, done = hijau, missed = Terlewat. */
 export type TaskState = 'locked' | 'todo' | 'done' | 'missed';
 
+/** Jenis tombol di kartu: tombol Booking atau tombol FU Leads. */
+export type ButtonType = TaskType | LeadClickType;
+
 export interface TaskButton {
-  type: TaskType;
+  type: ButtonType;
   state: TaskState;
   /** Catatan klik yang masih berlaku; null jika belum diklik atau sudah di-reset. */
-  click: TaskClick | null;
+  click: TaskClick | LeadClick | null;
+  /** Hanya Leads: false bila jendela tombol sudah lewat (klik tidak bisa dibatalkan). */
+  canUndo?: boolean;
 }
 
 export interface TaskCardData {
@@ -29,11 +34,14 @@ export interface TaskSummary {
 }
 
 /** Rentang hari (ClassDate - hari ini) saat tombol merah; di atasnya abu, di bawahnya Terlewat. */
-const TODO_WINDOW: Record<TaskType, { from: number; to: number }> = {
+export const TODO_WINDOW: Record<TaskType, { from: number; to: number }> = {
   wa_confirm: { from: Infinity, to: 0 },
   book_confirm: { from: Infinity, to: 0 },
   h3_reminder: { from: 3, to: 0 },
-  h1_reminder: { from: 1, to: 0 },
+  // Hari H tanpa klik H-1: H-1 menjadi Terlewat dan tombol Hari H Reminder menggantikannya.
+  h1_reminder: { from: 1, to: 1 },
+  h0_reminder: { from: 0, to: 0 },
+  // Tidak ditampilkan di Tugas lagi; rentang ini dipakai tombol FU di halaman Hasil (H+1 sampai H+13).
   fu_after_trial: { from: -1, to: -13 },
 };
 
@@ -46,12 +54,11 @@ function getVisibleTypes(trial: TaskTrial): TaskType[] {
   const types: TaskType[] = ['wa_confirm', 'book_confirm'];
   if (bookingGap >= H3_MIN_BOOKING_GAP_DAYS) types.push('h3_reminder');
   if (bookingGap >= H1_MIN_BOOKING_GAP_DAYS) types.push('h1_reminder');
-  types.push('fu_after_trial');
   return types;
 }
 
 /** Klik pengingat hanya berlaku untuk jadwal saat diklik; Book Confirm tidak di-reset. */
-function findValidClick(trial: TaskTrial, type: TaskType): TaskClick | null {
+export function findValidClick(trial: TaskTrial, type: TaskType): TaskClick | null {
   return (
     trial.clicks.find(
       (click) =>
@@ -66,7 +73,17 @@ export function getTaskButtons(trial: TaskTrial, todayStr: string): TaskButton[]
 
   const daysUntil = daysBetween(todayStr, trial.trialDate);
 
-  return getVisibleTypes(trial).map((type) => {
+  const visibleTypes = getVisibleTypes(trial);
+  // Hari H Reminder hanya pada Hari H, bila tombol H-1 tersedia tetapi tidak pernah diklik.
+  if (
+    daysUntil === 0 &&
+    visibleTypes.includes('h1_reminder') &&
+    findValidClick(trial, 'h1_reminder') === null
+  ) {
+    visibleTypes.push('h0_reminder');
+  }
+
+  return visibleTypes.map((type) => {
     const click = findValidClick(trial, type);
     const isDone =
       type === 'wa_confirm'
@@ -107,6 +124,13 @@ export function buildTaskCards(trials: TaskTrial[], todayStr: string): TaskCardD
     );
 }
 
+/** Kartu H+1 atau lebih, dan kartu Tidak Hadir, sudah masuk Hasil, jadi tidak ditampilkan di Tugas. Cancelled hanya mengikuti tanggal. */
+export function filterActiveTaskCards(cards: TaskCardData[]): TaskCardData[] {
+  return cards.filter(
+    (card) => card.daysUntil >= 0 && card.trial.attendance !== 'Tidak Hadir'
+  );
+}
+
 export function summarizeTasks(cards: TaskCardData[]): TaskSummary {
   return {
     taskCount: cards.reduce(
@@ -122,7 +146,8 @@ export function formatTaskSummary({ taskCount, cardCount }: TaskSummary): string
   return `${taskCount} tugas di ${cardCount} kartu`;
 }
 
-/** H-3, H-0, H+2 */
+/** H-3, Hari Ini, H+2 */
 export function formatDayLabel(daysUntil: number): string {
-  return daysUntil >= 0 ? `H-${daysUntil}` : `H+${-daysUntil}`;
+  if (daysUntil === 0) return 'Hari Ini';
+  return daysUntil > 0 ? `H-${daysUntil}` : `H+${-daysUntil}`;
 }

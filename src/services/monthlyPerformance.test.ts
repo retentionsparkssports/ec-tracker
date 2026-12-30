@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  WORKING_DAYS_PER_WEEK,
   buildMonthlyMetric,
   countMonthlyUnique,
   getJakartaParts,
   getMonthlyRange,
-  getWorkingDays,
+  countWorkingDays,
+  isWorkingDay,
 } from '../../backend/src/utils/monthlyPerformance';
 import {
   normalizePhoneNumber,
   resolveLeadIdentityKey,
 } from '../../backend/src/utils/leadIdentity';
-import { calculateDailyPerformance } from '../utils/performanceUtils';
-import { LeadActivityRecord } from '../types/ec';
 
 const BOOKING = new Set([
   'Booking Tatap Muka',
@@ -44,45 +42,55 @@ function row(partial: Partial<Row> & { _response_key: string }): Row {
   };
 }
 
-describe('hari kerja', () => {
-  it('memakai 6 hari kerja per pekan', () => {
-    expect(WORKING_DAYS_PER_WEEK).toBe(6);
+describe('hari kerja Selasa-Minggu', () => {
+  it('Senin libur, hari lain kerja', () => {
+    // 2026-12-14 Senin, 15 Selasa, 20 Minggu, 21 Senin
+    expect(isWorkingDay(2026, 12, 14)).toBe(false);
+    expect(isWorkingDay(2026, 12, 15)).toBe(true);
+    expect(isWorkingDay(2026, 12, 20)).toBe(true);
+    expect(isWorkingDay(2026, 12, 21)).toBe(false);
   });
 
-  it.each([
-    [28, 24],
-    [29, 25],
-    [30, 26],
-    [31, 27],
-  ])('bulan %i hari = %i hari kerja', (days, expected) => {
-    expect(getWorkingDays(days)).toBe(expected);
+  it('Desember 2026 dan Januari 2027: masing-masing 4 Senin dikurangi dari 31 hari = 27', () => {
+    // Des 2026: Senin 7, 14, 21, 28. Jan 2027: Senin 4, 11, 18, 25.
+    expect(countWorkingDays(2026, 12, 31)).toBe(27);
+    expect(countWorkingDays(2027, 1, 31)).toBe(27);
+    expect(getMonthlyRange({ year: 2026, month: 12, day: 18 }).workingDaysFullMonth).toBe(
+      countWorkingDays(2026, 12, 31)
+    );
   });
 
-  it('Desember 2026: 27 hari kerja, 405 leads, 54 booking', () => {
+  it('targetToDate = harian x hari kerja dari tanggal 1 sampai hari ini (awal, tengah, akhir)', () => {
+    // Des 2026: 1 Selasa. Senin = 7, 14, 21, 28.
+    const at = (day: number) => getMonthlyRange({ year: 2026, month: 12, day });
+    expect(at(1).workingDaysToDate).toBe(1);
+    expect(at(7).workingDaysToDate).toBe(6); // 1-6 kerja, 7 Senin libur
+    expect(at(8).workingDaysToDate).toBe(7);
+    expect(at(18).workingDaysToDate).toBe(16); // 18 hari - Senin 7 dan 14
+    expect(at(31).workingDaysToDate).toBe(27);
+    expect(buildMonthlyMetric('L', 180, 15, 360, at(18)).targetToDate).toBe(240);
+    expect(buildMonthlyMetric('B', 20, 2, 48, at(18)).targetToDate).toBe(32);
+    expect(buildMonthlyMetric('L', 0, 15, 360, at(1)).targetToDate).toBe(15);
+    expect(buildMonthlyMetric('L', 0, 15, 360, at(31)).targetToDate).toBe(405);
+  });
+
+  it('targetFullMonth = angka bulanan dari tabel, bukan harian x hari kerja', () => {
     const range = getMonthlyRange({ year: 2026, month: 12, day: 18 });
-    expect(range.daysInMonth).toBe(31);
-    expect(range.workingDaysFullMonth).toBe(27);
-    const leads = buildMonthlyMetric('L', 180, 15, range);
-    const bookings = buildMonthlyMetric('B', 20, 2, range);
-    expect(leads.targetFullMonth).toBe(405);
-    expect(bookings.targetFullMonth).toBe(54);
+    expect(buildMonthlyMetric('L', 180, 15, 360, range).targetFullMonth).toBe(360);
+    expect(buildMonthlyMetric('B', 20, 2, 50, range).targetFullMonth).toBe(50);
   });
 
-  it('18 Des 2026: 15 hari kerja, 225 leads, 30 booking sampai hari ini', () => {
-    const range = getMonthlyRange({ year: 2026, month: 12, day: 18 });
-    expect(range.workingDaysToDate).toBe(15);
-    expect(buildMonthlyMetric('L', 180, 15, range).targetToDate).toBe(225);
-    expect(buildMonthlyMetric('B', 20, 2, range).targetToDate).toBe(30);
-  });
-
-  it('tanggal 1 = 1 hari kerja; tanggal terakhir = target bulan penuh', () => {
-    const first = getMonthlyRange({ year: 2026, month: 12, day: 1 });
-    expect(first.workingDaysToDate).toBe(1);
-    for (const [month, days] of [[2, 28], [4, 30], [12, 31]] as const) {
-      const last = getMonthlyRange({ year: 2026, month, day: days });
-      expect(last.workingDaysToDate).toBe(last.workingDaysFullMonth);
-    }
-    expect(getMonthlyRange({ year: 2028, month: 2, day: 29 }).daysInMonth).toBe(29);
+  it('batas WIB: 23:30 WIB Senin tetap Senin, 00:30 WIB Selasa tetap Selasa', () => {
+    // 2026-12-14 adalah Senin. 23:30 WIB = 16:30Z hari yang sama; 00:30 WIB 15 Des = 17:30Z 14 Des.
+    const mondayLate = getJakartaParts(new Date('2026-12-14T16:30:00Z'));
+    const tuesdayEarly = getJakartaParts(new Date('2026-12-14T17:30:00Z'));
+    expect(mondayLate).toEqual({ year: 2026, month: 12, day: 14 });
+    expect(tuesdayEarly).toEqual({ year: 2026, month: 12, day: 15 });
+    expect(isWorkingDay(mondayLate.year, mondayLate.month, mondayLate.day)).toBe(false);
+    expect(isWorkingDay(tuesdayEarly.year, tuesdayEarly.month, tuesdayEarly.day)).toBe(true);
+    expect(getMonthlyRange(mondayLate).workingDaysToDate).toBe(
+      getMonthlyRange(tuesdayEarly).workingDaysToDate - 1
+    );
   });
 
   it('batas bulan: Desember berganti ke Januari tahun berikutnya', () => {
@@ -100,28 +108,18 @@ describe('"hari ini" dalam WIB', () => {
     // 2026-12-31 17:00:00Z = 00:00:00 WIB 1 Jan 2027
     expect(getJakartaParts(new Date('2026-12-31T17:00:00Z'))).toEqual({ year: 2027, month: 1, day: 1 });
   });
-
-  it('tengah malam WIB di tengah bulan menaikkan target sampai hari ini', () => {
-    const before = getJakartaParts(new Date('2026-12-17T16:59:59Z')); // 17 Des 23:59 WIB
-    const after = getJakartaParts(new Date('2026-12-17T17:00:00Z')); // 18 Des 00:00 WIB
-    expect(before.day).toBe(17);
-    expect(after.day).toBe(18);
-    expect(getMonthlyRange(before).workingDaysToDate).toBe(15); // round(14.57)
-    expect(getMonthlyRange(after).workingDaysToDate).toBe(15); // round(15.43)
-    expect(getMonthlyRange({ ...after, day: 19 }).workingDaysToDate).toBe(16); // round(16.29)
-  });
 });
 
 describe('warna mengikuti target sampai hari ini', () => {
-  const range = getMonthlyRange({ year: 2026, month: 12, day: 18 }); // 225 / 30
+  const range = getMonthlyRange({ year: 2026, month: 12, day: 18 }); // 240 sampai hari ini
   it('hijau >= target, kuning >= 50%, merah selain itu', () => {
-    expect(buildMonthlyMetric('L', 225, 15, range).tone).toBe('green');
-    expect(buildMonthlyMetric('L', 113, 15, range).tone).toBe('yellow'); // 50,2%
-    expect(buildMonthlyMetric('L', 111, 15, range).tone).toBe('red'); // 49,3%
+    expect(buildMonthlyMetric('L', 240, 15, 405, range).tone).toBe('green');
+    expect(buildMonthlyMetric('L', 120, 15, 405, range).tone).toBe('yellow'); // 50%
+    expect(buildMonthlyMetric('L', 117, 15, 405, range).tone).toBe('red'); // 48,75%
     // jauh di bawah target bulan penuh tetapi di atas target sampai hari ini => hijau
-    const m = buildMonthlyMetric('L', 230, 15, range);
+    const m = buildMonthlyMetric('L', 245, 15, 405, range);
     expect(m.tone).toBe('green');
-    expect(m.percentageOfFullMonth).toBe(57);
+    expect(m.percentageOfFullMonth).toBe(60);
   });
 });
 
@@ -201,42 +199,26 @@ describe('KPI harian tidak berubah', () => {
     expect(normalizePhoneNumber('812-3')).toBe('628123');
   });
 
-  it('untuk satu hari, hitungan bulanan = hitungan harian frontend', () => {
+  it('untuk satu hari, hitungan bulanan menghitung identitas yang sama', () => {
     const day = '2026-12-01';
-    const raw = [
+    const rows = [
       { n: '0812-1', c: 'Alya', s: 'Booking Via Chat' },
       { n: '+62 812 1', c: 'alya', s: 'Follow Up' },
       { n: '0812-2', c: 'Budi', s: 'New Lead' },
-    ];
-    const records: LeadActivityRecord[] = raw.map((r, i) => ({
-      _response_key: `k${i}`,
-      ecId: 'ec-1',
-      Number: r.n,
-      Child: r.c,
-      BU: 'Spark',
-      Status: r.s,
-      FTS: `${day}T08:00:00+07:00`,
-      TimeStamp: `${day}T08:00:00+07:00`,
+    ].map((r, i) => ({
+      Number: r.n, Child: r.c, BU: 'Spark', _response_key: `k${i}`,
+      Status: r.s, FTSDate: day, TimeStampDate: day,
     }));
-    const daily = calculateDailyPerformance(records, 'ec-1', day);
-    const monthly = countMonthlyUnique(
-      records.map((r) => ({
-        Number: r.Number, Child: r.Child, BU: r.BU, _response_key: r._response_key,
-        Status: r.Status, FTSDate: day, TimeStampDate: day,
-      })),
-      '2026-12',
-      resolveLeadIdentityKey,
-      BOOKING
-    );
-    expect(monthly.leads).toBe(daily.leads.current);
-    expect(monthly.bookings).toBe(daily.bookings.current);
+    const monthly = countMonthlyUnique(rows, '2026-12', resolveLeadIdentityKey, BOOKING);
+    expect(monthly.leads).toBe(2);
+    expect(monthly.bookings).toBe(1);
   });
 
-  it('rute harian masih memakai konstanta dan query yang sama', async () => {
+  it('rute harian memakai target dari tabel (getTargetsForMonth) dan query yang sama', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync('backend/src/routes/ecVisits.ts', 'utf8');
-    expect(src).toContain('const DAILY_LEADS_TARGET = 15;');
-    expect(src).toContain('const DAILY_BOOKINGS_TARGET = 2;');
+    expect(src).not.toMatch(/DAILY_(LEADS|BOOKINGS)_TARGET/);
+    expect(src).toContain('getTargetsForMonth(pool, requestedDate.slice(0, 7))');
     expect(src).toContain('"/performance",');
     expect(src).toContain('(`FTS` >= ? AND `FTS` < ?)'.replace(/`/g, '\\`'));
   });

@@ -39,7 +39,7 @@ export interface LeadActivityRecord {
 }
 
 export type TrialScheduleStatus = 'Belum Trial' | 'Sudah Trial';
-export type AttendanceStatus = 'Hadir' | 'Tidak Hadir' | 'Belum Hadir' | null;
+export type AttendanceStatus = 'Hadir' | 'Tidak Hadir' | 'Menunggu Trial' | null;
 export type PaymentConversionStatus = 'Paid' | 'Not Paid' | null;
 
 export interface TrialRecord {
@@ -73,18 +73,25 @@ export interface FollowUpLog {
   clickedDate?: string; // YYYY-MM-DD (Asia/Jakarta)
 }
 
-/** Tombol yang kliknya disimpan di MySQL (ENUM ec_task_clicks.task_type). */
-export type TaskClickType =
+/** Tombol Booking yang kliknya disimpan di MySQL (ENUM ec_task_clicks.task_type). */
+export type BookingClickType =
   | 'book_confirm'
   | 'h3_reminder'
   | 'h1_reminder'
+  | 'h0_reminder'
   | 'fu_after_trial';
 
+/** Tombol FU Tugas Leads: H+1, H+3, H+5 dihitung dari tanggal FTS. */
+export type LeadClickType = 'leads_fu_h1' | 'leads_fu_h3' | 'leads_fu_h5';
+
+/** Semua nilai ENUM ec_task_clicks.task_type. */
+export type TaskClickType = BookingClickType | LeadClickType;
+
 /** WA Confirm tidak disimpan: statusnya hanya dari sheet. */
-export type TaskType = 'wa_confirm' | TaskClickType;
+export type TaskType = 'wa_confirm' | BookingClickType;
 
 export interface TaskClick {
-  taskType: TaskClickType;
+  taskType: BookingClickType;
   classDate: string; // ClassDate saat diklik, YYYY-MM-DD
   clickedDate: string; // YYYY-MM-DD (Asia/Jakarta)
 }
@@ -108,15 +115,6 @@ export interface TaskTrial {
   isCancelled: boolean;
   clicks: TaskClick[];
 }
-
-export type ResultFilterOption =
-  | 'all'
-  | 'belum-trial'
-  | 'sudah-trial'
-  | 'paid'
-  | 'not-paid'
-  | 'hadir'
-  | 'tidak-hadir';
 
 export type KpiTone = 'red' | 'yellow' | 'green';
 
@@ -152,9 +150,32 @@ export interface MonthlyKpiMetric {
 }
 
 export interface MonthlyPerformanceSummary {
+  /** 'sheet' = dari tabel target; 'fallback' = angka cadangan backend. */
+  targetSource?: 'sheet' | 'fallback';
   month: string; // YYYY-MM
   workingDaysFullMonth: number;
   workingDaysToDate: number;
   leads: MonthlyKpiMetric;
   bookings: MonthlyKpiMetric;
+}
+
+/** Klik tombol Leads. Tanpa classDate: Leads tidak punya jadwal trial. */
+export interface LeadClick {
+  taskType: LeadClickType;
+  clickedDate: string; // YYYY-MM-DD (Asia/Jakarta)
+}
+
+/** Satu Leads dari GET /api/tasks/leads. */
+export interface LeadTask {
+  id: string; // _response_key
+  parentName: string;
+  parentWhatsapp: string;
+  childName: string; // kosong jika tidak ada
+  dob: string | null; // YYYY-MM-DD
+  fts: string; // 'YYYY-MM-DD HH:mm:ss' (WIB)
+  ftsDate: string; // YYYY-MM-DD (WIB)
+  notes: string;
+  sparks: string; // BU, mis. "Swim"
+  center: string;
+  clicks: LeadClick[];
 }

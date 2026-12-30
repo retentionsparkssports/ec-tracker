@@ -1,15 +1,37 @@
 import React from 'react';
-import { Calendar, Check, Clock, MapPin, MessageCircle, Phone, SquareCheck, X } from 'lucide-react';
-import { TaskClickType, TaskTrial, TaskType } from '../types/ec';
-import { formatIndonesianFullDate } from '../utils/dateUtils';
-import { TaskButton, TaskCardData, TaskState, formatDayLabel } from '../utils/taskStatus';
+import { AlertCircle, Calendar, Check, Clock, MessageCircle, Phone, SquareCheck, X } from 'lucide-react';
+import { LeadClickType, TaskClickType, TaskTrial, TaskType } from '../types/ec';
+import { formatTaskScheduleLine } from '../utils/taskCardDisplay';
+import { ButtonType, TaskButton, TaskCardData, TaskState, formatDayLabel } from '../utils/taskStatus';
 import {
+  buildLeadsMessage,
   buildTaskMessage,
   buildWhatsappUrl,
   formatWhatsappDisplay,
   validateIndonesianWhatsappNumber,
 } from '../utils/whatsappUtils';
+import { NameBlock } from './NameBlock';
 import { BadgeTone, StatusBadge } from './StatusBadge';
+
+/** Data minimum yang dipakai tombol tugas; dipakai juga oleh kartu Hasil. */
+export type TaskActionTrial = Pick<
+  TaskTrial,
+  'id' | 'parentWhatsapp' | 'childName' | 'trialDate' | 'trialTime' | 'attendance'
+>;
+
+/** Data minimum tombol: Booking memakai semua field, tombol Leads hanya id, nomor, dan nama anak. */
+type TaskActionTarget = Pick<TaskActionTrial, 'id' | 'parentWhatsapp' | 'childName'> &
+  Partial<Pick<TaskActionTrial, 'trialDate' | 'trialTime' | 'attendance'>>;
+
+const LEAD_TYPES: ReadonlySet<ButtonType> = new Set<LeadClickType>([
+  'leads_fu_h1',
+  'leads_fu_h3',
+  'leads_fu_h5',
+]);
+
+function isLeadType(type: ButtonType): type is LeadClickType {
+  return LEAD_TYPES.has(type);
+}
 
 interface TaskCardProps {
   card: TaskCardData;
@@ -18,11 +40,19 @@ interface TaskCardProps {
   onUndoTaskClick: (trialId: string, taskType: TaskClickType) => void;
 }
 
-const TASK_LABELS: Record<TaskType, string> = {
+/** Pada Hari H, H-1 yang belum diklik berstatus Terlewat (tombol Hari H Reminder menggantikannya). */
+export const H1_MISSED_LABEL =
+  'H-1 Reminder terlewat, ingatkan sekarang melalui tombol Hari H Reminder';
+
+const TASK_LABELS: Record<ButtonType, string> = {
   wa_confirm: 'WA Confirm',
   book_confirm: 'Kirim Book Confirm',
   h3_reminder: 'H-3 Reminder',
   h1_reminder: 'H-1 Reminder',
+  h0_reminder: 'Hari H Reminder',
+  leads_fu_h1: 'FU Leads H+1',
+  leads_fu_h3: 'FU Leads H+3',
+  leads_fu_h5: 'FU Leads H+5',
   fu_after_trial: 'FU Setelah Trial',
 };
 
@@ -43,7 +73,7 @@ const STATE_STYLES: Record<TaskState, string> = {
 const ATTENDANCE_TONES: Record<NonNullable<TaskTrial['attendance']>, BadgeTone> = {
   Hadir: 'green',
   'Tidak Hadir': 'red',
-  'Belum Hadir': 'yellow',
+  'Menunggu Trial': 'yellow',
 };
 
 const BUTTON_BASE =
@@ -51,15 +81,15 @@ const BUTTON_BASE =
 const BUTTON_INTERACTIVE =
   'transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#0F2544]';
 
-function TaskAction({
-  button: { type, state, click },
+export function TaskAction({
+  button: { type, state, click, canUndo },
   trial,
   todayStr,
   onTaskClick,
   onUndoTaskClick,
 }: {
   button: TaskButton;
-  trial: TaskTrial;
+  trial: TaskActionTarget;
   todayStr: string;
   onTaskClick: TaskCardProps['onTaskClick'];
   onUndoTaskClick: TaskCardProps['onUndoTaskClick'];
@@ -70,12 +100,24 @@ function TaskAction({
     (state === 'done' && type !== 'wa_confirm' && type !== 'book_confirm');
   const whatsappUrl =
     isClickable && type !== 'book_confirm'
-      ? buildWhatsappUrl(trial.parentWhatsapp, buildTaskMessage(type, trial, todayStr))
+      ? buildWhatsappUrl(
+          trial.parentWhatsapp,
+          isLeadType(type)
+            ? buildLeadsMessage(type, trial)
+            : buildTaskMessage(type, trial as TaskActionTrial, todayStr)
+        )
       : null;
+  const label =
+    type === 'h1_reminder' && state === 'missed' ? H1_MISSED_LABEL : TASK_LABELS[type];
+  // Tombol Leads yang jendelanya sudah lewat: abu-abu, ikon seru, tidak bisa diklik.
+  const isLeadMissed = isLeadType(type) && state === 'missed';
+  const stateText = isLeadMissed ? 'sudah terlewat' : STATE_LABELS[state];
 
   const Icon =
     state === 'done'
       ? Check
+      : isLeadMissed
+        ? AlertCircle
       : state === 'locked'
         ? Clock
         : state === 'missed'
@@ -87,8 +129,8 @@ function TaskAction({
     <>
       <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
       <span className="min-w-0">
-        <span className="block text-xs font-bold leading-tight">{TASK_LABELS[type]}</span>
-        <span className="block text-[11px] leading-tight mt-0.5">{STATE_LABELS[state]}</span>
+        <span className="block text-xs font-bold leading-tight">{label}</span>
+        <span className="block text-[11px] leading-tight mt-0.5">{stateText}</span>
       </span>
     </>
   );
@@ -135,7 +177,7 @@ function TaskAction({
   return (
     <div>
       {action}
-      {click && type !== 'wa_confirm' && (
+      {click && type !== 'wa_confirm' && canUndo !== false && (
         <button
           type="button"
           onClick={() => onUndoTaskClick(trial.id, type)}
@@ -164,7 +206,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold text-slate-500">Booking Details</h2>
+        <h2 className="text-xs font-semibold text-slate-500">Detail Booking</h2>
         <div className="flex flex-wrap items-center gap-2">
           {trial.isCancelled && <StatusBadge label="Cancelled" tone="red" icon="x" />}
           <StatusBadge
@@ -175,25 +217,13 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </div>
       </div>
 
-      <h3 className="mt-2 text-base font-bold text-[#0F2544] leading-snug break-words">
-        {trial.childName || '(Nama anak tidak tersedia)'}
-      </h3>
-      <p className="text-xs text-slate-600 mt-0.5 break-words">
-        Orang tua: <span className="font-medium text-slate-800">{trial.parentName}</span>
-      </p>
+      <NameBlock parentName={trial.parentName} childName={trial.childName} />
 
       <div className="mt-3 pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-800">
         <div className="flex items-start gap-2">
-          <MapPin className="w-3.5 h-3.5 mt-px text-slate-400 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">
-            {trial.centerName} · <span className="font-semibold">{trial.businessUnit}</span>
-          </span>
-        </div>
-        <div className="flex items-start gap-2">
           <Calendar className="w-3.5 h-3.5 mt-px text-slate-400 shrink-0" aria-hidden="true" />
-          <span className="tabular-nums font-medium">
-            {formatIndonesianFullDate(trial.trialDate)}
-            {trial.trialTime && ` · ${trial.trialTime}`}
+          <span className="min-w-0 break-words font-medium">
+            {formatTaskScheduleLine(trial)}
           </span>
         </div>
         <div className="flex items-start gap-2">
