@@ -8,8 +8,6 @@ export const APP_CONFIG = {
     // Hanya dev: import.meta.env.DEV bernilai false di build produksi sehingga literal ini dibuang.
     devFallback: import.meta.env.DEV ? 'http://localhost:4000' : undefined,
   }),
-  dailyLeadsTarget: 15,
-  dailyBookingsTarget: 2,
   /**
    * Placeholder external URL for the standalone POI Location Recommendation web app.
    * Replace this constant when deploying to production.

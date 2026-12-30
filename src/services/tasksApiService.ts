@@ -1,5 +1,5 @@
 import { APP_CONFIG } from '../config/appConfig';
-import { TaskClick, TaskClickType, TaskTrial } from '../types/ec';
+import { LeadClick, LeadClickType, LeadTask, TaskClick, TaskClickType, TaskTrial } from '../types/ec';
 import { getAccessToken } from './authService';
 
 async function request<T>(
@@ -35,6 +35,18 @@ async function request<T>(
 
 export function getTasks(): Promise<TaskTrial[]> {
   return request<TaskTrial[]>('');
+}
+
+export function getLeadTasks(): Promise<LeadTask[]> {
+  return request<LeadTask[]>('/leads');
+}
+
+/** Klik tombol FU Leads; tanggal klik diisi server, tanpa ClassDate. */
+export function saveLeadClick(
+  leadId: string,
+  taskType: LeadClickType
+): Promise<LeadClick> {
+  return request<LeadClick>('/clicks', 'POST', { trialId: leadId, taskType });
 }
 
 /** Mencatat klik. Tanggal klik dan ClassDate diisi oleh server. */

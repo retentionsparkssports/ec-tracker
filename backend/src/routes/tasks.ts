@@ -15,16 +15,26 @@ import {
 } from "../utils/contactKey";
 import { groupClicksByContactKey, selectClicksForTrial } from "../utils/taskClicks";
 import { errorCode } from "../utils/logSafe";
+import { createLeadsHandlers, isLeadClickType } from "../services/leadsTasks";
 
 const router = Router();
 
-// Harus sama dengan ENUM task_type di migrasi 010.
+// Tugas Leads: logika dan validasinya terpisah dari Booking (services/leadsTasks.ts).
+const leads = createLeadsHandlers({
+  db: { execute: (sql, params) => db.execute(sql, params as never[]) },
+});
+
+// Harus sama dengan ENUM task_type di migrasi 010 + 015.
 // WA Confirm tidak termasuk: statusnya hanya dari sheet.
 const taskTypeSchema = z.enum([
   "book_confirm",
   "h3_reminder",
   "h1_reminder",
   "fu_after_trial",
+  "h0_reminder",
+  "leads_fu_h1",
+  "leads_fu_h3",
+  "leads_fu_h5",
 ]);
 const trialIdSchema = z.string().trim().min(1).max(255);
 
@@ -53,7 +63,7 @@ interface TaskClickRow extends RowDataPacket {
   contact_key: string | null;
   trial_response_key: string;
   task_type: TaskType;
-  class_date: string;
+  class_date: string | null;
   clicked_date: string;
   created_at: string;
 }
@@ -94,7 +104,7 @@ function cleanText(value: string | null | undefined): string {
 function toTaskClick(row: TaskClickRow) {
   return {
     taskType: row.task_type,
-    classDate: row.class_date,
+    classDate: row.class_date ?? "",
     clickedDate: row.clicked_date,
   };
 }
@@ -244,6 +254,10 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
   }
 });
 
+// GET /api/tasks/leads
+// Leads (Status "Leads") milik EC dengan FTS H+1 sampai H+6, beserta klik tombol FU-nya.
+router.get("/leads", authenticateToken, leads.list);
+
 // POST /api/tasks/clicks
 // contact_key, class_date, dan clicked_date selalu diisi server dari baris aktif yang diklik.
 // Klik ulang pada jadwal yang sama mempertahankan tanggal klik pertama; jika ClassDate
@@ -255,6 +269,12 @@ router.post("/clicks", authenticateToken, async (req: Request, res: Response): P
       .safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, message: "Trial atau jenis tugas tidak valid." });
+      return;
+    }
+
+    // Klik Leads memakai validasi sendiri (tanpa ClassDate/TimeStamp).
+    if (isLeadClickType(parsed.data.taskType)) {
+      await leads.click(req, res, parsed.data.trialId, parsed.data.taskType);
       return;
     }
 
@@ -313,6 +333,11 @@ router.delete(
       const taskType = taskTypeSchema.safeParse(req.params.taskType);
       if (!trialId.success || !taskType.success) {
         res.status(400).json({ success: false, message: "Trial atau jenis tugas tidak valid." });
+        return;
+      }
+
+      if (isLeadClickType(taskType.data)) {
+        await leads.undo(req, res, trialId.data, taskType.data);
         return;
       }
 

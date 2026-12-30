@@ -52,3 +52,30 @@ export function computeContactKey(source: ContactKeySource): string | null {
     .update(`${phone}|${child}|${bu}|${timeStamp}`)
     .digest("hex");
 }
+
+/** Kolom ec_visits untuk kunci Leads; FTS diformat oleh MySQL (nilai tersimpan, WIB). */
+export const LEAD_KEY_COLUMNS_SQL = `\`Number\`, \`BU\`,
+         DATE_FORMAT(\`FTS\`, '%Y-%m-%d %H:%i:%s') AS FTSFull`;
+
+export interface LeadKeySource {
+  Number: string | null;
+  BU: string | null;
+  /** DATE_FORMAT(FTS, '%Y-%m-%d %H:%i:%s'), atau null jika FTS kosong. */
+  FTSFull: string | null;
+}
+
+/**
+ * Kunci klik Leads: sha256 hex dari `lead:nomor|BU|FTS`. Nomor dinormalkan sama dengan
+ * Booking; nama anak sengaja tidak ikut sehingga mengisinya belakangan tidak mengubah kunci.
+ * Awalan "lead:" memisahkan ruang kunci dari Booking. Hash tetap 64 karakter agar muat di
+ * kolom contact_key CHAR(64). Null bila nomor atau FTS kosong.
+ */
+export function computeLeadKey(source: LeadKeySource): string | null {
+  const phone = normalizeContactPhone(source.Number);
+  const fts = (source.FTSFull ?? "").trim();
+  if (!phone || !fts) return null;
+
+  const bu = (source.BU ?? "").trim();
+
+  return createHash("sha256").update(`lead:${phone}|${bu}|${fts}`).digest("hex");
+}

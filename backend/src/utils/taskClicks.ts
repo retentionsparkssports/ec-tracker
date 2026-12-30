@@ -2,7 +2,7 @@ export interface ClickCandidate {
   id: number;
   contact_key: string | null;
   task_type: string;
-  class_date: string; // YYYY-MM-DD
+  class_date: string | null; // YYYY-MM-DD; NULL untuk klik Leads (tidak pernah dipakai Booking)
   created_at: string; // 'YYYY-MM-DD HH:MM:SS.ffffff', bisa dibandingkan sebagai teks
 }
 
@@ -22,7 +22,9 @@ export function pickPreferredClick<T extends ClickCandidate>(
   clicks: T[],
   activeClassDates: ReadonlySet<string>
 ): T {
-  const matching = clicks.filter((click) => activeClassDates.has(click.class_date));
+  const matching = clicks.filter(
+    (click) => click.class_date !== null && activeClassDates.has(click.class_date)
+  );
   return newest(matching.length > 0 ? matching : clicks);
 }
 
